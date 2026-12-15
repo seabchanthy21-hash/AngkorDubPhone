@@ -72,7 +72,7 @@ jobs:
           cp ios/Podfile /tmp/angkor_backup/ios/Podfile
           cp ios/Runner/Info.plist /tmp/angkor_backup/ios/Runner/Info.plist
 
-          flutter create . --org com.angkordub --project-name angkor_dub_mobile --platforms ios
+          flutter create . --org com.angkordub --project-name angkor_dub_mobile --platforms ios --no-pub
 
           cp /tmp/angkor_backup/pubspec.yaml pubspec.yaml
           cp /tmp/angkor_backup/ios/Podfile ios/Podfile

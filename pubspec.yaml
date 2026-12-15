@@ -41,7 +41,7 @@ dependencies:
   # គ្រប់គ្រងទីតាំង Folder ក្នុងម៉ាស៊ីន, តភ្ជាប់ Path និងស្នើសុំសិទ្ធិ (Permissions)
   path_provider: ^2.1.5
   path: ^1.9.0
-  permission_handler: ^13.2.0
+  permission_handler: ^13.1.1
 
 dev_dependencies:
   flutter_test:
