@@ -110,9 +110,10 @@ def export_model(work_dir: Path, output_dir: Path) -> None:
                 noise_scale_w=noise_scale_w,
             )[0]
 
+    symbols = [line.rstrip("\r\n") for line in vocab_path.read_text(encoding="utf-8").splitlines()]
     hps = utils.get_hparams_from_file(str(config_path))
     net_g = SynthesizerTrn(
-        len(hps.symbols),
+        len(symbols),
         hps.data.filter_length // 2 + 1,
         hps.train.segment_size // hps.data.hop_length,
         n_speakers=hps.data.n_speakers,
@@ -124,8 +125,11 @@ def export_model(work_dir: Path, output_dir: Path) -> None:
     wrapper = OnnxModel(net_g)
     wrapper.eval()
 
-    dummy_x = torch.randint(low=0, high=len(hps.symbols), size=(1, 20), dtype=torch.int64)
+    dummy_x = torch.randint(low=0, high=len(symbols), size=(1, 20), dtype=torch.int64)
     dummy_len = torch.tensor([dummy_x.size(1)], dtype=torch.int64)
+    dummy_noise_scale = torch.tensor([0.667], dtype=torch.float32)
+    dummy_length_scale = torch.tensor([1.0], dtype=torch.float32)
+    dummy_noise_scale_w = torch.tensor([0.8], dtype=torch.float32)
 
     onnx_out = output_dir / "model.onnx"
     tokens_out = output_dir / "tokens.txt"
@@ -133,14 +137,14 @@ def export_model(work_dir: Path, output_dir: Path) -> None:
     with torch.no_grad():
         torch.onnx.export(
             wrapper,
-            (dummy_x, dummy_len),
+            (dummy_x, dummy_len, dummy_noise_scale, dummy_length_scale, dummy_noise_scale_w),
             str(onnx_out),
             opset_version=13,
-            input_names=["x", "x_lengths", "noise_scale", "length_scale", "noise_scale_w"],
+            input_names=["x", "x_length", "noise_scale", "length_scale", "noise_scale_w"],
             output_names=["y"],
             dynamic_axes={
                 "x": {0: "N", 1: "L"},
-                "x_lengths": {0: "N"},
+                "x_length": {0: "N"},
                 "y": {0: "N", 2: "T"},
             },
         )
