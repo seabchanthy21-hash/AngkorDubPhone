@@ -1,0 +1,52 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- ប្រើតែម្ដងគត់ពេលបើកកម្មវិធីលើកដំបូង ដើម្បីទាញយក Model Offline របស់ ML Kit (~30MB)
+         និង Whisper (~142MB) មកទុកក្នុងទូរស័ព្ទ -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- សិទ្ធិជ្រើសរើសវីដេអូ និងរក្សាទុកវីដេអូចូល Gallery (Android 13+ និងកំណែចាស់) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <!-- ចាំបាច់លើ Android 11+ (API 30+) ដើម្បីឱ្យ flutter_tts អាចស្វែងរកម៉ាស៊ីន
+         Text-to-Speech (Google Speech Services) ដែលមានសំឡេងខ្មែរ km-KH -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <!-- android:largeHeap="true" ជួយពង្រីកទំហំ Memory សម្រាប់ដំណើរការវីដេអូធំ -->
+    <application
+        android:label="AngkorDub Mobile"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:largeHeap="true"
+        android:requestLegacyExternalStorage="true">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.action.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+</manifest>

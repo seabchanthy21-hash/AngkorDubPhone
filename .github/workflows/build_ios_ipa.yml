@@ -1,0 +1,104 @@
+name: Build AngkorDub iOS IPA (Unsigned for Sideloadly)
+
+# ដំណើរការស្វ័យប្រវត្តិពេល Push ទៅ Branch main ឬចុច Run workflow ដោយដៃលើ GitHub
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  # ------------------------------------------------------------------------
+  # ជំហានទី ១៖ បម្លែង Model សំឡេងខ្មែរ (facebook/mms-tts khm -> Sherpa-ONNX)
+  # ដើម្បីឱ្យ iPhone 12 Pro មានសំឡេងខ្មែរ Offline ១០០% ក្នុង App
+  # ------------------------------------------------------------------------
+  export-khmer-tts:
+    name: Prepare Khmer Neural TTS (ONNX)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install PyTorch CPU, ONNX & Sherpa-ONNX
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir "numpy<2" Cython==0.29.36 scipy==1.11.4 onnx==1.15.0 sherpa-onnx
+          pip install --no-cache-dir torch==2.1.2 --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Export & Verify Khmer TTS ONNX Model
+        run: |
+          python scripts/export_khmer_tts_onnx.py --output-dir assets/khmer_tts --verify
+
+      - name: Upload Khmer TTS ONNX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: khmer-tts-onnx
+          path: |
+            assets/khmer_tts/model.onnx
+            assets/khmer_tts/tokens.txt
+          retention-days: 3
+
+  # ------------------------------------------------------------------------
+  # ជំហានទី ២៖ Build iOS App (.ipa) នៅលើ Cloud macOS ដោយប្រើ Xcode & CocoaPods
+  # ------------------------------------------------------------------------
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA
+    needs: export-khmer-tts
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Khmer TTS ONNX Model into assets
+        uses: actions/download-artifact@v4
+        with:
+          name: khmer-tts-onnx
+          path: assets/khmer_tts
+
+      - name: Set up Flutter (Stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate iOS Runner Scaffolding while Preserving Custom Configs
+        run: |
+          mkdir -p /tmp/angkor_backup/ios/Runner
+          cp pubspec.yaml /tmp/angkor_backup/pubspec.yaml
+          cp ios/Podfile /tmp/angkor_backup/ios/Podfile
+          cp ios/Runner/Info.plist /tmp/angkor_backup/ios/Runner/Info.plist
+
+          flutter create . --org com.angkordub --project-name angkor_dub_mobile --platforms ios
+
+          cp /tmp/angkor_backup/pubspec.yaml pubspec.yaml
+          cp /tmp/angkor_backup/ios/Podfile ios/Podfile
+          cp /tmp/angkor_backup/ios/Runner/Info.plist ios/Runner/Info.plist
+
+      - name: Install Flutter Packages & CocoaPods
+        run: |
+          flutter pub get
+          cd ios
+          pod install --repo-update
+          cd ..
+
+      - name: Build Unsigned Release iOS App
+        run: |
+          flutter build ios --release --no-codesign
+
+      - name: Package Runner.app into Sideloadly-ready IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          cd build/ipa
+          zip -qr AngkorDub-unsigned.ipa Payload
+
+      - name: Upload AngkorDub-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: AngkorDub-iPhone12Pro-IPA
+          path: build/ipa/AngkorDub-unsigned.ipa
+          retention-days: 14

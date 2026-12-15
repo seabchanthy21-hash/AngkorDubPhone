@@ -1,0 +1,56 @@
+# ឈ្មោះ Package របស់កម្មវិធី AngkorDub Mobile
+name: angkor_dub_mobile
+description: "AngkorDub Mobile - កម្មវិធីបញ្ចូលសំឡេងវីដេអូខ្មែរ ១០០% Offline (ចិន ➔ ខ្មែរ)"
+publish_to: "none"
+version: 1.0.0+1
+
+# កំណត់កំណែ Dart និង Flutter SDK ដែលត្រូវគ្នា
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # រូបតំណាង Icon ស្ដង់ដារ iOS/Material
+  cupertino_icons: ^1.0.8
+
+  # [ដំណាក់កាល ១, ៤, ៥] ម៉ាស៊ីន FFmpeg + FFprobe សម្រាប់កាត់វីដេអូ, ដកសំឡេង, កែសំឡេង DSP និងបញ្ចូលវីដេអូ
+  ffmpeg_kit_flutter_new: ^1.6.1
+
+  # [ដំណាក់កាល ២] ម៉ាស៊ីន Whisper.cpp Offline សម្រាប់ស្ដាប់សំឡេងចិនចេញជាអក្សរ និងម៉ោង (Timestamps)
+  whisper_flutter_new: ^1.0.1
+
+  # [ដំណាក់កាល ៣] ម៉ាស៊ីន Google ML Kit On-Device សម្រាប់បកប្រែ ចិន ➔ ខ្មែរ ដោយមិនប្រើអ៊ីនធឺណិត
+  google_mlkit_translation: ^1.0.3
+
+  # [ដំណាក់កាល ៤ - សំខាន់សម្រាប់ iPhone 12 Pro / iOS]
+  # ម៉ាស៊ីន Neural Khmer TTS ១០០% Offline (VITS ONNX) ដំណើរការផ្ទាល់លើ CPU ទូរស័ព្ទ
+  # ព្រោះ iOS មិនមានសំឡេង km-KH ភ្ជាប់មកជាមួយក្នុងប្រព័ន្ធទេ
+  sherpa_onnx: ^2.0.4
+
+  # [ដំណាក់កាល ៤ - ជំនួយបម្រុងលើ Android] ម៉ាស៊ីន Text-to-Speech (km-KH) លើប្រព័ន្ធ Android
+  flutter_tts: ^4.2.4
+
+  # ជ្រើសរើសវីដេអូពីទូរស័ព្ទ, ចាក់វីដេអូមើលសាកល្បង, និងរក្សាទុកចូល Gallery/Photos
+  file_picker: ^13.0.0
+  video_player: ^2.14.0
+  gal: ^3.0.1
+
+  # គ្រប់គ្រងទីតាំង Folder ក្នុងម៉ាស៊ីន, តភ្ជាប់ Path និងស្នើសុំសិទ្ធិ (Permissions)
+  path_provider: ^2.1.5
+  path: ^1.9.0
+  permission_handler: ^13.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+
+  # ទីតាំងផ្ទុក Model សំឡេងខ្មែរ Offline (`model.onnx` និង `tokens.txt`) សម្រាប់ Sherpa-ONNX
+  assets:
+    - assets/khmer_tts/

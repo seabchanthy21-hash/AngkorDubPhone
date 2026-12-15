@@ -1,0 +1,41 @@
+# Flutter / Dart build & cache files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+
+# IDE & OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Android generated files
+android/.gradle/
+android/local.properties
+android/captures/
+android/gradlew
+android/gradlew.bat
+android/gradle/wrapper/
+
+# iOS CocoaPods & Xcode build artifacts (generated automatically in CI / pod install)
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/ephemeral/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/Generated.xcconfig
+ios/Runner.xcodeproj/project.xcworkspace/xcuserdata/
+ios/Runner.xcworkspace/xcuserdata/
+
+# Large AI model binaries & Python temp folders (downloaded/generated in CI)
+assets/khmer_tts/*.onnx
+assets/khmer_tts/tokens.txt
+!assets/khmer_tts/.gitkeep
+.mms_work/
+**/__pycache__/
+*.pyc

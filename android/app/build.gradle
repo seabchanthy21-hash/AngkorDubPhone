@@ -1,0 +1,48 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+android {
+    namespace = "com.angkordub.mobile"
+    compileSdk = 35
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId = "com.angkordub.mobile"
+        // ទាមទារ minSdk 24 ឡើងទៅសម្រាប់ ffmpeg_kit_flutter_new និង whisper_flutter_new
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+        multiDexEnabled = true
+
+        ndk {
+            // រួមបញ្ចូលកូដ Native C++ សម្រាប់ CPU ទូរស័ព្ទ Android 64-bit និង 32-bit
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.debug
+            // បិទ minifyEnabled ដើម្បីការពារកុំឱ្យ R8 លុប Native Bindings របស់ ML Kit និង Whisper
+            minifyEnabled = false
+            shrinkResources = false
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}

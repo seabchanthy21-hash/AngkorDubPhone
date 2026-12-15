@@ -1,0 +1,1213 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
+import 'package:path/path.dart' as p;
+import 'package:permission_handler/permission_handler.dart';
+import 'package:video_player/video_player.dart';
+
+import '../models/dubbing_models.dart';
+import '../models/voice_profile.dart';
+import '../services/offline_pipeline_service.dart';
+
+/// អេក្រង់មេរបស់ AngkorDub Mobile (Dark Mode UI)
+///
+/// គ្រប់គ្រង៖
+/// 1. ការពិនិត្យ/ទាញយក Model Offline ពេលបើកកម្មវិធីដំបូង
+/// 2. ការជ្រើសរើសវីដេអូ (MP4/MOV/MKV) និងពិនិត្យប្រវែង/ចំនួន Chunk ២ នាទី
+/// 3. ការជ្រើសរើសសំឡេងតួអង្គខ្មែរ ៦ ប្រភេទ
+/// 4. ប៊ូតុងប្ដូររវាងកាត់សំឡេងចិនចេញ (រក្សាភ្លេង) vs ជំនួសសំឡេងទាំងស្រុង
+/// 5. របារវឌ្ឍនភាព Real-time (Chunk 2/5...) និងតារាង Live Subtitle ចិន ➔ ខ្មែរ
+/// 6. កម្មវិធីចាក់វីដេអូសាកល្បង និងប៊ូតុងរក្សាទុកចូល Gallery/Photos
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  // ក្ដារពណ៌ Dark Mode តាមការរចនារបស់ AngkorDub Mobile
+  static const Color _bgDark = Color(0xFF15161F);
+  static const Color _cardDark = Color(0xFF1D1F2E);
+  static const Color _borderDark = Color(0xFF2B2E43);
+  static const Color _purple = Color(0xFF8C52FF);
+  static const Color _green = Color(0xFF00E676);
+  static const Color _textSecondary = Color(0xFF94A3B8);
+
+  // ម៉ាស៊ីន Offline Pipeline ៥ ដំណាក់កាល និង Controller សម្រាប់អូសបញ្ជី Subtitle
+  final OfflinePipelineService _pipeline = OfflinePipelineService();
+  final ScrollController _subtitleScrollController = ScrollController();
+
+  // ស្ថានភាព Model Offline (ML Kit ចិន/ខ្មែរ + TTS ខ្មែរ)
+  OfflineModelsStatus? _modelsStatus;
+  bool _isCheckingModels = false;
+  String? _modelStatusMessage;
+
+  // ព័ត៌មានវីដេអូដែលអ្នកប្រើប្រាស់បានជ្រើសរើស
+  String? _selectedVideoPath;
+  VideoProbeInfo? _selectedVideoInfo;
+  bool _isProbingVideo = false;
+
+  // ការកំណត់បញ្ចូលសំឡេង (តួអង្គលំនាំដើម = ជំទង់ប្រុស, កាត់សំឡេងចិនចេញ = បើក)
+  VoiceProfile _selectedVoice = VoiceProfile.presets[2];
+  bool _removeOriginalVocals = true;
+
+  // ស្ថានភាពដំណើរការបច្ចុប្បន្ន
+  bool _isProcessing = false;
+  PipelineProgress? _progress;
+  final List<SubtitleEntry> _liveSubtitles = <SubtitleEntry>[];
+  String? _errorMessage;
+
+  // លទ្ធផលវីដេអូចុងក្រោយ, VideoPlayer សម្រាប់មើលសាកល្បង និងការរក្សាទុក Gallery
+  DubbingResult? _dubbingResult;
+  VideoPlayerController? _videoController;
+  bool _isExporting = false;
+  bool _exportedToGallery = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // ពេលបើកអេក្រង់ភ្លាម ពិនិត្យកញ្ចប់បកប្រែ Offline និង Khmer TTS ដោយស្វ័យប្រវត្តិ
+    _initOfflineModelsOnLaunch();
+  }
+
+  @override
+  void dispose() {
+    _videoController?.dispose();
+    _subtitleScrollController.dispose();
+    super.dispose();
+  }
+
+  /// ពិនិត្យ និងទាញយកកញ្ចប់ភាសា ML Kit (~30MB) ដោយស្វ័យប្រវត្តិពេលបើកកម្មវិធីលើកដំបូង
+  Future<void> _initOfflineModelsOnLaunch() async {
+    setState(() {
+      _isCheckingModels = true;
+      _modelStatusMessage = 'Verifying offline translation packs...';
+    });
+
+    try {
+      OfflineModelsStatus status = await _pipeline.checkOfflineModelsStatus();
+      if (!status.translationPacksReady) {
+        status = await _pipeline.ensureOfflineTranslationModels(
+          onStatus: (String msg) {
+            if (mounted) {
+              setState(() => _modelStatusMessage = msg);
+            }
+          },
+        );
+      }
+
+      final String ttsLabel = status.sherpaKhmerTtsReady
+          ? 'Neural Khmer TTS (Sherpa-ONNX)'
+          : status.systemKhmerTtsReady
+              ? 'System Khmer TTS (km-KH)'
+              : 'No Khmer TTS found';
+
+      if (!mounted) return;
+      setState(() {
+        _modelsStatus = status;
+        _modelStatusMessage = status.khmerTtsAvailable
+            ? 'Offline ML Kit + $ttsLabel ready'
+            : 'ML Kit ready • Bundle Khmer ONNX TTS or install km-KH voice';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _modelStatusMessage =
+            'Offline pack check pending ($e). Tap badge to retry.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingModels = false);
+      }
+    }
+  }
+
+  /// បើក File Picker ជ្រើសរើសវីដេអូ (.mp4, .mov, .mkv) រួចប្រើ FFprobe ពិនិត្យប្រវែង
+  Future<void> _pickVideo() async {
+    if (_isProcessing) return;
+
+    final FilePickerResult? picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const <String>['mp4', 'mov', 'mkv'],
+      allowMultiple: false,
+    );
+
+    if (picked == null || picked.files.single.path == null) return;
+    final String path = picked.files.single.path!;
+
+    setState(() {
+      _isProbingVideo = true;
+      _errorMessage = null;
+      _dubbingResult = null;
+      _exportedToGallery = false;
+      _liveSubtitles.clear();
+    });
+
+    await _disposeVideoPreview();
+
+    try {
+      final VideoProbeInfo info = await _pipeline.probeVideoInfo(path);
+      if (info.duration <= Duration.zero) {
+        throw StateError('Selected video appears empty or corrupted.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedVideoPath = path;
+        _selectedVideoInfo = info;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _selectedVideoPath = null;
+        _selectedVideoInfo = null;
+        _errorMessage = 'Could not read video metadata: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isProbingVideo = false);
+      }
+    }
+  }
+
+  /// ចាប់ផ្ដើមដំណើរការបញ្ចូលសំឡេង ៥ ដំណាក់កាល និងទទួល Progress Real-time មកបង្ហាញលើ UI
+  Future<void> _startDubbing() async {
+    if (_selectedVideoPath == null || _isProcessing) return;
+
+    await _disposeVideoPreview();
+
+    setState(() {
+      _isProcessing = true;
+      _errorMessage = null;
+      _dubbingResult = null;
+      _exportedToGallery = false;
+      _liveSubtitles.clear();
+      _progress = const PipelineProgress(
+        stage: PipelineStage.preparingModels,
+        overallProgress: 0.01,
+        currentChunk: 0,
+        totalChunks: 0,
+        statusMessage: 'Initializing 5-stage offline dubbing engine...',
+      );
+    });
+
+    try {
+      final DubbingResult result = await _pipeline.processVideo(
+        inputVideoPath: _selectedVideoPath!,
+        voiceProfile: _selectedVoice,
+        removeOriginalVocals: _removeOriginalVocals,
+        onProgress: (PipelineProgress p) {
+          if (!mounted) return;
+          setState(() {
+            _progress = p;
+            // បន្ថែម Subtitle ថ្មីចូលតារាង Live Log ហើយអូសចុះក្រោមដោយស្វ័យប្រវត្តិ
+            if (p.latestSubtitle != null) {
+              _liveSubtitles.add(p.latestSubtitle!);
+              _scrollSubtitlesToBottom();
+            }
+          });
+        },
+      );
+
+      if (!mounted) return;
+      await _initializeVideoPreview(result.outputVideoPath);
+
+      setState(() {
+        _dubbingResult = result;
+        _isProcessing = false;
+      });
+    } on DubbingCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _isProcessing = false;
+        _progress = const PipelineProgress(
+          stage: PipelineStage.cancelled,
+          overallProgress: 0,
+          currentChunk: 0,
+          totalChunks: 0,
+          statusMessage: 'Dubbing cancelled and temporary cache cleared.',
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isProcessing = false;
+        _errorMessage = e.toString();
+        _progress = PipelineProgress(
+          stage: PipelineStage.failed,
+          overallProgress: _progress?.overallProgress ?? 0,
+          currentChunk: _progress?.currentChunk ?? 0,
+          totalChunks: _progress?.totalChunks ?? 0,
+          statusMessage: 'Pipeline stopped due to an error.',
+        );
+      });
+    }
+  }
+
+  /// បញ្ឈប់ដំណើរការកណ្ដាលទី និងលុប Cache
+  Future<void> _cancelDubbing() async {
+    await _pipeline.cancel();
+  }
+
+  /// បើក VideoPlayerController ដើម្បីចាក់មើលវីដេអូខ្មែរដែលទើបបញ្ចូលសំឡេងរួច
+  Future<void> _initializeVideoPreview(String outputPath) async {
+    final VideoPlayerController controller =
+        VideoPlayerController.file(File(outputPath));
+    await controller.initialize();
+    controller.addListener(() {
+      if (mounted) setState(() {});
+    });
+    if (!mounted) {
+      await controller.dispose();
+      return;
+    }
+    setState(() {
+      _videoController = controller;
+    });
+  }
+
+  Future<void> _disposeVideoPreview() async {
+    final VideoPlayerController? prev = _videoController;
+    _videoController = null;
+    if (prev != null) {
+      await prev.dispose();
+    }
+  }
+
+  /// ស្នើសុំសិទ្ធិ និងរក្សាទុកវីដេអូបញ្ចូលសំឡេងរួចចូល Gallery/Photos (Album: AngkorDub)
+  Future<void> _exportToGallery() async {
+    final DubbingResult? result = _dubbingResult;
+    if (result == null || _isExporting) return;
+
+    setState(() => _isExporting = true);
+    try {
+      if (Platform.isAndroid) {
+        await Permission.videos.request();
+        await Permission.storage.request();
+      } else if (Platform.isIOS) {
+        await Permission.photosAddOnly.request();
+      }
+
+      final bool hasAccess = await Gal.hasAccess(toAlbum: true);
+      if (!hasAccess) {
+        final bool granted = await Gal.requestAccess(toAlbum: true);
+        if (!granted) {
+          throw StateError('Gallery permission denied.');
+        }
+      }
+
+      await Gal.putVideo(result.outputVideoPath, album: 'AngkorDub');
+      if (!mounted) return;
+
+      setState(() => _exportedToGallery = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: _green,
+          content: Text(
+            'Saved to Gallery (AngkorDub album)!',
+            style: TextStyle(color: Colors.black, fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.redAccent,
+          content: Text('Export failed: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
+  }
+
+  void _scrollSubtitlesToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_subtitleScrollController.hasClients) {
+        _subtitleScrollController.animateTo(
+          _subtitleScrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  String _formatDuration(Duration d) {
+    final int hours = d.inHours;
+    final int minutes = d.inMinutes.remainder(60);
+    final int seconds = d.inSeconds.remainder(60);
+    if (hours > 0) {
+      return '${hours.toString().padLeft(2, '0')}:'
+          '${minutes.toString().padLeft(2, '0')}:'
+          '${seconds.toString().padLeft(2, '0')}';
+    }
+    return '${minutes.toString().padLeft(2, '0')}:'
+        '${seconds.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _bgDark,
+      appBar: AppBar(
+        backgroundColor: _bgDark,
+        elevation: 0,
+        titleSpacing: 16,
+        title: Row(
+          children: <Widget>[
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: <Color>[_purple, Color(0xFF5E35B1)],
+                ),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(
+                Icons.graphic_eq_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'AngkorDub Mobile',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                Text(
+                  '100% Offline • Chinese → Khmer AI',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: _textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        // ស្លាកស្ថានភាព Offline ខាងស្ដាំ AppBar (ចុចដើម្បីពិនិត្យ/ទាញយក Model ម្ដងទៀត)
+        actions: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: InkWell(
+              onTap: _isCheckingModels ? null : _initOfflineModelsOnLaunch,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: _cardDark,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: (_modelsStatus?.translationPacksReady ?? false)
+                        ? _green.withOpacity(0.55)
+                        : _purple.withOpacity(0.55),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(
+                      _isCheckingModels
+                          ? Icons.downloading_rounded
+                          : Icons.offline_bolt_rounded,
+                      size: 15,
+                      color: (_modelsStatus?.translationPacksReady ?? false)
+                          ? _green
+                          : _purple,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _isCheckingModels
+                          ? 'Syncing'
+                          : (_modelsStatus?.translationPacksReady ?? false)
+                              ? 'Offline Ready'
+                              : 'Setup Packs',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          children: <Widget>[
+            if (_modelStatusMessage != null) _buildOfflineBanner(),
+            const SizedBox(height: 12),
+            _buildVideoPickerCard(),         // ផ្នែក ១៖ ជ្រើសរើសវីដេអូ & មើលប្រវែង
+            const SizedBox(height: 16),
+            _buildVoiceSelectorCard(),       // ផ្នែក ២៖ ជ្រើសសំឡេងតួអង្គ ៦ ប្រភេទ
+            const SizedBox(height: 16),
+            _buildVocalRemovalToggleCard(),  // ផ្នែក ៣៖ កុងតាក់ដកសំឡេងចិន / ជំនួសទាំងស្រុង
+            const SizedBox(height: 18),
+            _buildActionButton(),            // ប៊ូតុងចាប់ផ្ដើម ឬ បោះបង់
+            if (_progress != null) ...<Widget>[
+              const SizedBox(height: 16),
+              _buildProgressCard(),          // របារវឌ្ឍនភាព Chunk តាមពេលជាក់ស្ដែង
+            ],
+            if (_errorMessage != null) ...<Widget>[
+              const SizedBox(height: 14),
+              _buildErrorCard(),             // បង្ហាញសារកំហុសបើមានបញ្ហា
+            ],
+            if (_liveSubtitles.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 16),
+              _buildSubtitlePreviewCard(),   // តារាងអក្សររត់ ចិន ➔ ខ្មែរ Real-time
+            ],
+            if (_dubbingResult != null) ...<Widget>[
+              const SizedBox(height: 16),
+              _buildResultPreviewAndExportCard(), // ចាក់វីដេអូសាកល្បង និង Export ចូល Gallery
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// ផ្ទាំងជូនដំណឹងខាងលើបង្ហាញស្ថានភាព Model Offline
+  Widget _buildOfflineBanner() {
+    final bool ready = _modelsStatus?.translationPacksReady ?? false;
+    final bool ttsOk = _modelsStatus?.khmerTtsAvailable ?? true;
+    final Color statusColor = (ready && ttsOk) ? _green : Colors.amberAccent;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: _cardDark,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: statusColor.withOpacity(0.35)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            ready ? Icons.verified_user_rounded : Icons.cloud_download_rounded,
+            size: 18,
+            color: statusColor,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _modelStatusMessage!,
+              style: const TextStyle(fontSize: 12.5, color: Colors.white70),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// កាតជ្រើសរើសវីដេអូប្រភព និងបង្ហាញប្រវែង + ចំនួនកំណាត់ ២ នាទី
+  Widget _buildVideoPickerCard() {
+    final VideoProbeInfo? info = _selectedVideoInfo;
+    final String? path = _selectedVideoPath;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                const Text(
+                  '1. Source Video (Chinese)',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                if (info != null)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _purple.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${info.estimatedChunkCount} × 2m chunks',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _purple,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: (_isProcessing || _isProbingVideo) ? null : _pickVideo,
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: _bgDark,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: path != null ? _green.withOpacity(0.6) : _borderDark,
+                  ),
+                ),
+                child: _isProbingVideo
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: _purple,
+                            ),
+                          ),
+                          SizedBox(width: 12),
+                          Text('Inspecting video streams & duration...'),
+                        ],
+                      )
+                    : path == null || info == null
+                        ? const Column(
+                            children: <Widget>[
+                              Icon(
+                                Icons.video_file_rounded,
+                                size: 36,
+                                color: _purple,
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                'Tap to select MP4, MOV, or MKV video',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              Text(
+                                'Supports 10+ min videos via OOM-safe 2-min chunking',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: _textSecondary,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: <Widget>[
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: _green.withOpacity(0.14),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.movie_creation_rounded,
+                                  color: _green,
+                                  size: 26,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      p.basename(path),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Duration: ${_formatDuration(info.duration)} • '
+                                      '${info.width}×${info.height} • '
+                                      '${info.hasAudio ? "${info.audioChannels}ch audio" : "No audio"}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: _textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.swap_horiz_rounded,
+                                color: _textSecondary,
+                              ),
+                            ],
+                          ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// កាត Grid ២ ជួរសម្រាប់ជ្រើសរើសសំឡេងតួអង្គខ្មែរទាំង ៦ ប្រភេទ
+  Widget _buildVoiceSelectorCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              '2. Khmer Character Voice Profile',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Offline Khmer Neural/System TTS + FFmpeg pitch/EQ DSP',
+              style: TextStyle(fontSize: 12, color: _textSecondary),
+            ),
+            const SizedBox(height: 12),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: VoiceProfile.presets.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.55,
+              ),
+              itemBuilder: (BuildContext context, int index) {
+                final VoiceProfile profile = VoiceProfile.presets[index];
+                final bool selected = profile.id == _selectedVoice.id;
+
+                return InkWell(
+                  onTap: _isProcessing
+                      ? null
+                      : () => setState(() => _selectedVoice = profile),
+                  borderRadius: BorderRadius.circular(14),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? _purple.withOpacity(0.16)
+                          : _bgDark,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: selected ? _purple : _borderDark,
+                        width: selected ? 1.8 : 1.0,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: <Widget>[
+                            Icon(
+                              profile.icon,
+                              size: 20,
+                              color: selected ? _green : profile.badgeColor,
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: profile.badgeColor.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${profile.pitchLabel} • ${profile.speedLabel}',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: profile.badgeColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              profile.khmerName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              profile.englishName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: _textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// កុងតាក់ប្ដូររវាងកាត់សំឡេងនិយាយចិន (រក្សាភ្លេង BGM) និងជំនួសសំឡេងទាំងស្រុង
+  Widget _buildVocalRemovalToggleCard() {
+    return Card(
+      child: SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        activeColor: _green,
+        activeTrackColor: _green.withOpacity(0.32),
+        inactiveThumbColor: _textSecondary,
+        value: _removeOriginalVocals,
+        onChanged: _isProcessing
+            ? null
+            : (bool val) => setState(() => _removeOriginalVocals = val),
+        title: const Text(
+          'Remove Original Chinese Vocals',
+          style: TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+        subtitle: Text(
+          _removeOriginalVocals
+              ? 'Attenuates center-channel Chinese speech while keeping BGM'
+              : 'Replace Full Audio (clean Khmer voice track only)',
+          style: const TextStyle(fontSize: 12, color: _textSecondary),
+        ),
+      ),
+    );
+  }
+
+  /// ប៊ូតុងចាប់ផ្ដើមបញ្ចូលសំឡេង ឬ ប៊ូតុងបោះបង់ពេលកំពុងដំណើរការ
+  Widget _buildActionButton() {
+    final bool canStart = _selectedVideoPath != null && !_isProbingVideo;
+
+    if (_isProcessing) {
+      return SizedBox(
+        height: 54,
+        child: OutlinedButton.icon(
+          onPressed: _cancelDubbing,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.redAccent,
+            side: const BorderSide(color: Colors.redAccent),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          icon: const Icon(Icons.stop_circle_outlined),
+          label: const Text(
+            'Cancel Dubbing & Clear Cache',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 56,
+      child: ElevatedButton.icon(
+        onPressed: canStart ? _startDubbing : null,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _purple,
+          disabledBackgroundColor: _borderDark,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          elevation: 0,
+        ),
+        icon: const Icon(Icons.auto_awesome_rounded),
+        label: const Text(
+          'Start Offline Khmer Dubbing',
+          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+
+  /// កាតរបារវឌ្ឍនភាពបង្ហាញលេខ Chunk (ឧ. Chunk 2/5) និងដំណាក់កាលបច្ចុប្បន្ន
+  Widget _buildProgressCard() {
+    final PipelineProgress progress = _progress!;
+    final int pct = (progress.overallProgress * 100).round().clamp(0, 100);
+    final String chunkBadge = progress.totalChunks > 0
+        ? 'Chunk ${progress.currentChunk}/${progress.totalChunks}'
+        : 'Preparing';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _purple.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    chunkBadge,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _purple,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$pct%',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: _green,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: progress.overallProgress,
+                minHeight: 8,
+                backgroundColor: _bgDark,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  progress.stage == PipelineStage.completed ? _green : _purple,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              progress.stage.displayLabel,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              progress.statusMessage,
+              style: const TextStyle(fontSize: 12, color: _textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorCard() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.redAccent.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.redAccent.withOpacity(0.5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Icon(Icons.error_outline_rounded, color: Colors.redAccent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _errorMessage!,
+              style: const TextStyle(fontSize: 12.5, color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// កាតបង្ហាញអត្ថបទ ចិន ➔ ខ្មែរ ដែលបកប្រែ និងបញ្ចូលសំឡេងរួចតាមលំដាប់ពេល
+  Widget _buildSubtitlePreviewCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                const Text(
+                  'Live Subtitle Log (Chinese → Khmer)',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                Text(
+                  '${_liveSubtitles.length} lines',
+                  style: const TextStyle(fontSize: 12, color: _green),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              height: 210,
+              decoration: BoxDecoration(
+                color: _bgDark,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _borderDark),
+              ),
+              child: ListView.separated(
+                controller: _subtitleScrollController,
+                padding: const EdgeInsets.all(10),
+                itemCount: _liveSubtitles.length,
+                separatorBuilder: (_, __) =>
+                    const Divider(color: _borderDark, height: 14),
+                itemBuilder: (BuildContext context, int idx) {
+                  final SubtitleEntry item = _liveSubtitles[idx];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Text(
+                            item.formattedTimeRange,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: _purple,
+                            ),
+                          ),
+                          // បង្ហាញស្លាកល្បឿន Smart Sync បើប្រយោគខ្មែរត្រូវបានបង្កើនល្បឿន (រហូតដល់ 1.35x)
+                          if (item.appliedSpeedRatio > 1.01) ...<Widget>[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _green.withOpacity(0.14),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                'Sync ${item.appliedSpeedRatio.toStringAsFixed(2)}x',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: _green,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.chineseText,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: _textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.khmerText,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// កាតចាក់វីដេអូសាកល្បង (VideoPlayer) និងប៊ូតុងរក្សាទុកចូល Gallery
+  Widget _buildResultPreviewAndExportCard() {
+    final DubbingResult result = _dubbingResult!;
+    final VideoPlayerController? vc = _videoController;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                const Text(
+                  'Dubbed Video Preview',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                Text(
+                  '${result.totalChunksProcessed} chunks • '
+                  '${result.processingDuration.inSeconds}s',
+                  style: const TextStyle(fontSize: 12, color: _green),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (vc != null && vc.value.isInitialized)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  color: Colors.black,
+                  child: Column(
+                    children: <Widget>[
+                      AspectRatio(
+                        aspectRatio: vc.value.aspectRatio,
+                        child: VideoPlayer(vc),
+                      ),
+                      Container(
+                        color: _bgDark,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            IconButton(
+                              onPressed: () {
+                                vc.value.isPlaying ? vc.pause() : vc.play();
+                              },
+                              icon: Icon(
+                                vc.value.isPlaying
+                                    ? Icons.pause_circle_filled_rounded
+                                    : Icons.play_circle_filled_rounded,
+                                color: _purple,
+                                size: 32,
+                              ),
+                            ),
+                            Expanded(
+                              child: VideoProgressIndicator(
+                                vc,
+                                allowScrubbing: true,
+                                colors: const VideoProgressColors(
+                                  playedColor: _purple,
+                                  bufferedColor: _borderDark,
+                                  backgroundColor: Colors.white12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '${_formatDuration(vc.value.position)} / '
+                              '${_formatDuration(vc.value.duration)}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: _textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton.icon(
+                onPressed: _isExporting ? null : _exportToGallery,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _exportedToGallery ? _cardDark : _green,
+                  foregroundColor:
+                      _exportedToGallery ? _green : Colors.black,
+                  side: _exportedToGallery
+                      ? const BorderSide(color: _green)
+                      : BorderSide.none,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: _isExporting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.black,
+                        ),
+                      )
+                    : Icon(
+                        _exportedToGallery
+                            ? Icons.check_circle_rounded
+                            : Icons.save_alt_rounded,
+                      ),
+                label: Text(
+                  _isExporting
+                      ? 'Saving to Gallery...'
+                      : _exportedToGallery
+                          ? 'Saved to Gallery (AngkorDub)'
+                          : 'Export & Save to Gallery',
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
