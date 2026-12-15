@@ -37,11 +37,9 @@ def ensure_mms_repo(work_dir: Path) -> Path:
     # Build Cython monotonic_align extension needed by VITS inference
     has_so = any(mono_dir.glob("core*.so")) or any(mono_dir.glob("core*.pyd"))
     if not has_so:
-        subprocess.run([sys.executable, "setup.py", "build_ext", "--inplace"], cwd=str(mono_dir), check=True)
-        # Ensure core*.so sits directly inside monotonic_align/
-        nested_dir = mono_dir / "monotonic_align"
-        if nested_dir.exists():
-            for ext in nested_dir.glob("core*"):
+        subprocess.run([sys.executable, "setup.py", "build"], cwd=str(mono_dir), check=True)
+        for ext in (mono_dir / "build").rglob("core*"):
+            if ext.is_file() and ext.suffix in (".so", ".pyd"):
                 ext.replace(mono_dir / ext.name)
 
     init_file = mono_dir / "__init__.py"
