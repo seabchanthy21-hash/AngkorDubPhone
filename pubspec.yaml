@@ -50,13 +50,25 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.4
+
+# កំណត់ App Icon ដោយស្វ័យប្រវត្តិសម្រាប់ iOS (iPhone 12 Pro) និង Android
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/app_icon.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "#15161F"
+  adaptive_icon_foreground: "assets/icon/app_icon.png"
 
 flutter:
   uses-material-design: true
 
-  # ទីតាំងផ្ទុក Model Offline៖
+  # ទីតាំងផ្ទុក Logo និង Model Offline៖
+  # - assets/icon/      : App Logo PNG (1024x1024)
   # - assets/khmer_tts/ : Sherpa-ONNX Khmer TTS (model.onnx + tokens.txt)
   # - assets/en_khm_mt/ : OPUS-MT English->Khmer ONNX (encoder_model.onnx + decoder_model.onnx + vocab.json)
   assets:
+    - assets/icon/app_icon.png
     - assets/khmer_tts/
     - assets/en_khm_mt/

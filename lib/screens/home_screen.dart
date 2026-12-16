@@ -366,19 +366,13 @@ class _HomeScreenState extends State<HomeScreen> {
         titleSpacing: 16,
         title: Row(
           children: <Widget>[
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: <Color>[_purple, Color(0xFF5E35B1)],
-                ),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: const Icon(
-                Icons.graphic_eq_rounded,
-                color: Colors.white,
-                size: 22,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(11),
+              child: Image.asset(
+                'assets/icon/app_icon.png',
+                width: 38,
+                height: 38,
+                fit: BoxFit.cover,
               ),
             ),
             const SizedBox(width: 12),
