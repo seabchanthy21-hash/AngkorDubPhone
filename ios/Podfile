@@ -39,6 +39,9 @@ post_install do |installer|
     target.build_configurations.each do |config|
       # បង្ខំឱ្យ Pod ទាំងអស់ប្រើ iOS 15.5 យ៉ាងតិច ដើម្បីចៀសវាង Error ពេល Compile លើ Xcode
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
+      # បិទ Code Signing សម្រាប់ Pod/Resource Bundles ពេល Build Unsigned IPA សម្រាប់ Sideloadly
+      config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+      config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
       # ដក Architecture i386 ចេញលើ Simulator ដើម្បីកុំឱ្យប៉ះទង្គិចជាមួយ C++ AI Frameworks
       config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386'
     end

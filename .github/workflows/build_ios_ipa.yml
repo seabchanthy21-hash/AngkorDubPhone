@@ -87,14 +87,34 @@ jobs:
           pod install --repo-update
           cd ..
 
-      - name: Build Unsigned Release iOS App
+      - name: Configure iOS Project & Dependencies (No Signing)
         run: |
-          flutter build ios --release --no-codesign
+          flutter build ios --config-only --release --no-codesign
+
+      - name: Build Unsigned Release Runner.app via xcodebuild
+        run: |
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/ios/derived \
+            build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual
 
       - name: Package Runner.app into Sideloadly-ready IPA
         run: |
+          RUNNER_APP="$(find build/ios -name 'Runner.app' -type d | head -n 1)"
+          if [ -z "$RUNNER_APP" ]; then
+            echo "Runner.app not found!"
+            exit 1
+          fi
+          echo "Found Runner.app at: $RUNNER_APP"
           mkdir -p build/ipa/Payload
-          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          cp -R "$RUNNER_APP" build/ipa/Payload/Runner.app
           cd build/ipa
           zip -qr AngkorDub-unsigned.ipa Payload
 
