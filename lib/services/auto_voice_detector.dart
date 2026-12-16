@@ -106,8 +106,9 @@ class AutoVoiceDetector {
       activeFrames++;
 
       // ២. Normalized Autocorrelation ដើម្បីរក Fundamental Frequency (F0)
-      double bestCorr = 0.0;
-      int bestLag = 0;
+      // ជ្រើស Peak ដំបូងគេដែល >= 0.88 * globalMaxCorr ដើម្បីការពារ Octave-down error (ឧ. 330Hz ភាន់ទៅ 165Hz)
+      final List<double> corrs = List<double>.filled(maxLag + 1, 0.0);
+      double globalMaxCorr = 0.0;
 
       for (int lag = minLag; lag <= maxLag; lag++) {
         double num = 0.0;
@@ -124,14 +125,32 @@ class AutoVoiceDetector {
         final double denom = math.sqrt(den1 * den2);
         if (denom <= 1e-9) continue;
         final double corr = num / denom;
-        if (corr > bestCorr) {
-          bestCorr = corr;
-          bestLag = lag;
+        corrs[lag] = corr;
+        if (corr > globalMaxCorr) {
+          globalMaxCorr = corr;
         }
       }
 
-      // យកតែ Frame ដែលមានភាពទៀងទាត់ជាសំឡេងមនុស្សច្បាស់ (corr >= 0.48)
-      if (bestCorr >= 0.48 && bestLag > 0) {
+      if (globalMaxCorr < 0.48) continue;
+
+      final double threshold = math.max(0.48, globalMaxCorr * 0.88);
+      int bestLag = 0;
+      for (int lag = minLag + 1; lag < maxLag; lag++) {
+        if (corrs[lag] >= threshold &&
+            corrs[lag] >= corrs[lag - 1] &&
+            corrs[lag] >= corrs[lag + 1]) {
+          bestLag = lag;
+          break;
+        }
+      }
+      if (bestLag == 0) {
+        bestLag = minLag;
+        for (int lag = minLag + 1; lag <= maxLag; lag++) {
+          if (corrs[lag] > corrs[bestLag]) bestLag = lag;
+        }
+      }
+
+      if (bestLag > 0) {
         final double f0 = sampleRate / bestLag;
         voicedF0s.add(f0);
         voicedZcrs.add(zeroCrossings / frameSize);
