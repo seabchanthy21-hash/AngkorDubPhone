@@ -22,12 +22,15 @@ dependencies:
   # [ដំណាក់កាល ២] ម៉ាស៊ីន Whisper.cpp Offline សម្រាប់ស្ដាប់សំឡេងចិនចេញជាអក្សរ និងម៉ោង (Timestamps)
   whisper_flutter_new: ^1.0.1
 
-  # [ដំណាក់កាល ៣] ម៉ាស៊ីន Google ML Kit On-Device សម្រាប់បកប្រែ ចិន ➔ ខ្មែរ ដោយមិនប្រើអ៊ីនធឺណិត
+  # [ដំណាក់កាល ៣A] ម៉ាស៊ីន Google ML Kit On-Device សម្រាប់បកប្រែ ចិន ➔ អង់គ្លេស Offline
   google_mlkit_translation: ^1.0.3
+
+  # [ដំណាក់កាល ៣B] ម៉ាស៊ីន ONNX Translation (OPUS-MT en->khm) សម្រាប់បកប្រែ អង់គ្លេស ➔ ខ្មែរ Offline
+  # (ដោយសារ Google ML Kit មិនទាន់មានភាសាខ្មែរនៅឡើយទេ)
+  onnx_translation: ^0.1.2
 
   # [ដំណាក់កាល ៤ - សំខាន់សម្រាប់ iPhone 12 Pro / iOS]
   # ម៉ាស៊ីន Neural Khmer TTS ១០០% Offline (VITS ONNX) ដំណើរការផ្ទាល់លើ CPU ទូរស័ព្ទ
-  # ព្រោះ iOS មិនមានសំឡេង km-KH ភ្ជាប់មកជាមួយក្នុងប្រព័ន្ធទេ
   sherpa_onnx: ^2.0.4
 
   # [ដំណាក់កាល ៤ - ជំនួយបម្រុងលើ Android] ម៉ាស៊ីន Text-to-Speech (km-KH) លើប្រព័ន្ធ Android
@@ -51,6 +54,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # ទីតាំងផ្ទុក Model សំឡេងខ្មែរ Offline (`model.onnx` និង `tokens.txt`) សម្រាប់ Sherpa-ONNX
+  # ទីតាំងផ្ទុក Model Offline៖
+  # - assets/khmer_tts/ : Sherpa-ONNX Khmer TTS (model.onnx + tokens.txt)
+  # - assets/en_khm_mt/ : OPUS-MT English->Khmer ONNX (encoder_model.onnx + decoder_model.onnx + vocab.json)
   assets:
     - assets/khmer_tts/
+    - assets/en_khm_mt/

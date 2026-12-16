@@ -105,12 +105,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ? 'System Khmer TTS (km-KH)'
               : 'No Khmer TTS found';
 
+      final String mtLabel = status.khmerMtModelReady
+          ? 'Offline zh->en->km'
+          : 'Missing en->km ONNX model';
+
       if (!mounted) return;
       setState(() {
         _modelsStatus = status;
         _modelStatusMessage = status.khmerTtsAvailable
-            ? 'Offline ML Kit + $ttsLabel ready'
-            : 'ML Kit ready • Bundle Khmer ONNX TTS or install km-KH voice';
+            ? '$mtLabel • $ttsLabel ready'
+            : '$mtLabel • Bundle Khmer ONNX TTS or install km-KH voice';
       });
     } catch (e) {
       if (!mounted) return;

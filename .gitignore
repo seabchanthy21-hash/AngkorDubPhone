@@ -36,6 +36,10 @@ ios/Runner.xcworkspace/xcuserdata/
 assets/khmer_tts/*.onnx
 assets/khmer_tts/tokens.txt
 !assets/khmer_tts/.gitkeep
+assets/en_khm_mt/*.onnx
+assets/en_khm_mt/*.json
+!assets/en_khm_mt/.gitkeep
 .mms_work/
+.mt_work/
 **/__pycache__/
 *.pyc

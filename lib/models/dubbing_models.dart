@@ -121,18 +121,22 @@ class PipelineProgress {
   final SubtitleEntry? latestSubtitle;
 }
 
-/// ស្ថានភាព Model Offline ក្នុងទូរស័ព្ទ (ML Kit ចិន/ខ្មែរ + Sherpa-ONNX / System TTS)
+/// ស្ថានភាព Model Offline ក្នុងទូរស័ព្ទ (ML Kit ចិន/អង់គ្លេស + ONNX អង់គ្លេស/ខ្មែរ + TTS ខ្មែរ)
 @immutable
 class OfflineModelsStatus {
   const OfflineModelsStatus({
     required this.chineseTranslationReady,
-    required this.khmerTranslationReady,
+    required this.englishTranslationReady,
+    required this.khmerMtModelReady,
     required this.sherpaKhmerTtsReady,
     required this.systemKhmerTtsReady,
   });
 
   final bool chineseTranslationReady;
-  final bool khmerTranslationReady;
+  final bool englishTranslationReady;
+
+  /// ត្រឡប់ true បើមាន Model បកប្រែ ONNX អង់គ្លេស ➔ ខ្មែរ (`assets/en_khm_mt/`)
+  final bool khmerMtModelReady;
 
   /// ត្រឡប់ true បើមាន Model ONNX ខ្មែរ (`model.onnx` + `tokens.txt`) សម្រាប់ iPhone/Android
   final bool sherpaKhmerTtsReady;
@@ -140,9 +144,9 @@ class OfflineModelsStatus {
   /// ត្រឡប់ true បើប្រព័ន្ធទូរស័ព្ទមាន Google/System TTS `km-KH` (ជាទូទៅលើ Android)
   final bool systemKhmerTtsReady;
 
-  /// ត្រឡប់ true លុះត្រាតែ Model បកប្រែទាំងចិន និងខ្មែរ មានក្នុងម៉ាស៊ីនរួចរាល់
+  /// ត្រឡប់ true លុះត្រាតែ Model បកប្រែ ចិន ➔ អង់គ្លេស ➔ ខ្មែរ រួចរាល់ទាំងអស់
   bool get translationPacksReady =>
-      chineseTranslationReady && khmerTranslationReady;
+      chineseTranslationReady && englishTranslationReady && khmerMtModelReady;
 
   /// ត្រឡប់ true បើមានម៉ាស៊ីនអានសំឡេងខ្មែរ Offline យ៉ាងតិចមួយ (Sherpa-ONNX ឬ System TTS)
   bool get khmerTtsAvailable => sherpaKhmerTtsReady || systemKhmerTtsReady;

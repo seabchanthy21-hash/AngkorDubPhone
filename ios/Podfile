@@ -42,6 +42,8 @@ post_install do |installer|
       # បិទ Code Signing សម្រាប់ Pod/Resource Bundles ពេល Build Unsigned IPA សម្រាប់ Sideloadly
       config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
       config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'
+      # ការពារ Xcode framework header error សម្រាប់ onnxruntime pods
+      config.build_settings['CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER'] = 'NO'
       # ដក Architecture i386 ចេញលើ Simulator ដើម្បីកុំឱ្យប៉ះទង្គិចជាមួយ C++ AI Frameworks
       config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386'
     end
