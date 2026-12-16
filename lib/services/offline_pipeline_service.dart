@@ -10,7 +10,6 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
-import 'package:onnx_translation/onnx_translation.dart' as onnx_mt;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa_onnx;
@@ -18,6 +17,7 @@ import 'package:whisper_flutter_new/whisper_flutter_new.dart';
 
 import '../models/dubbing_models.dart';
 import '../models/voice_profile.dart';
+import 'onnx_khmer_translator.dart';
 
 /// គំរូផ្ទៃក្នុងសម្រាប់រក្សាទុកឃ្លាចិនមួយប្រយោគ និងម៉ោងក្នុងកំណាត់ Chunk ២ នាទី
 class _ChunkSpeechSegment {
@@ -231,7 +231,7 @@ class OfflinePipelineService {
     await outputDir.create(recursive: true);
 
     OnDeviceTranslator? zhToEnTranslator;
-    onnx_mt.OnnxModel? enToKhmerModel;
+    OnnxKhmerTranslator? enToKhmerModel;
     sherpa_onnx.OfflineTts? sherpaTts;
     final List<SubtitleEntry> allSubtitles = <SubtitleEntry>[];
 
@@ -268,7 +268,7 @@ class OfflinePipelineService {
         );
       }
 
-      enToKhmerModel = onnx_mt.OnnxModel();
+      enToKhmerModel = OnnxKhmerTranslator();
       await enToKhmerModel.init(modelBasePath: 'assets/en_khm_mt');
 
       sherpaTts = await _createSherpaKhmerTtsIfAvailable();
@@ -419,9 +419,8 @@ class OfflinePipelineService {
                 await zhToEnTranslator.translateText(seg.chineseText);
             final String rawKhmer = englishPivot.trim().isEmpty
                 ? ''
-                : await enToKhmerModel.runModel(
+                : await enToKhmerModel.translateToKhmer(
                     englishPivot.trim(),
-                    initialLangToken: '>>khm<<',
                     maxNewTokens: 96,
                   );
             final String khmerText = _cleanKhmerTextForDubbing(rawKhmer);
@@ -597,7 +596,7 @@ class OfflinePipelineService {
     } finally {
       // ដោះលែង Native Memory របស់ Sherpa-ONNX, ONNX MT, ML Kit Translator និងលុប Temp Job Directory
       sherpaTts?.free();
-      enToKhmerModel?.release();
+      await enToKhmerModel?.release();
       await zhToEnTranslator?.close();
       await _safeDeleteDir(jobDir);
     }

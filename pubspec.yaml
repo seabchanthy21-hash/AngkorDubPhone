@@ -25,9 +25,9 @@ dependencies:
   # [ដំណាក់កាល ៣A] ម៉ាស៊ីន Google ML Kit On-Device សម្រាប់បកប្រែ ចិន ➔ អង់គ្លេស Offline
   google_mlkit_translation: ^1.0.3
 
-  # [ដំណាក់កាល ៣B] ម៉ាស៊ីន ONNX Translation (OPUS-MT en->khm) សម្រាប់បកប្រែ អង់គ្លេស ➔ ខ្មែរ Offline
-  # (ដោយសារ Google ML Kit មិនទាន់មានភាសាខ្មែរនៅឡើយទេ)
-  onnx_translation: ^0.1.2
+  # [ដំណាក់កាល ៣B] ម៉ាស៊ីន ONNX Runtime (flutter_onnxruntime) សម្រាប់បកប្រែ អង់គ្លេស ➔ ខ្មែរ Offline
+  # ប្រើ onnxruntime-objc 1.28.0 ដំណើរការរលូនលើ iOS 16+ និង Android
+  flutter_onnxruntime: ^1.10.0
 
   # [ដំណាក់កាល ៤ - សំខាន់សម្រាប់ iPhone 12 Pro / iOS]
   # ម៉ាស៊ីន Neural Khmer TTS ១០០% Offline (VITS ONNX) ដំណើរការផ្ទាល់លើ CPU ទូរស័ព្ទ

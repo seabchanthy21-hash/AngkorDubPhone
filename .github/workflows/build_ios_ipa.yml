@@ -144,8 +144,8 @@ jobs:
           cp /tmp/angkor_backup/ios/Podfile ios/Podfile
           cp /tmp/angkor_backup/ios/Runner/Info.plist ios/Runner/Info.plist
           cp /tmp/angkor_backup/test/widget_test.dart test/widget_test.dart
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.5;/g' ios/Runner.xcodeproj/project.pbxproj
-          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 15.5" ios/Flutter/AppFrameworkInfo.plist || true
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 16.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 16.0" ios/Flutter/AppFrameworkInfo.plist || true
 
       - name: Install Flutter Packages, Verify Dart & CocoaPods
         run: |
