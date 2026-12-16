@@ -26,9 +26,9 @@ def export_and_quantize(work_dir: Path, output_dir: Path) -> None:
     # Export encoder_model.onnx & decoder_model.onnx (non-with-past) matching onnx_translation 0.1.2
     subprocess.run(
         [
-            "optimum-cli",
-            "export",
-            "onnx",
+            sys.executable,
+            "-m",
+            "optimum.exporters.onnx",
             "--model",
             MODEL_ID,
             "--task",
@@ -42,11 +42,12 @@ def export_and_quantize(work_dir: Path, output_dir: Path) -> None:
         src = fp32_dir / onnx_name
         dst = output_dir / onnx_name
         if not src.exists():
-            raise FileNotFoundError(f"Expected {src} from optimum-cli export")
+            raise FileNotFoundError(f"Expected {src} from optimum ONNX export")
         print(f"Quantizing {onnx_name} -> INT8 ({dst})...")
         quantize_dynamic(
             model_input=str(src),
             model_output=str(dst),
+            op_types_to_quantize=["MatMul", "Gemm"],
             weight_type=QuantType.QUInt8,
         )
         print(f"Quantized {dst.name}: {dst.stat().st_size // (1024 * 1024)} MB")
