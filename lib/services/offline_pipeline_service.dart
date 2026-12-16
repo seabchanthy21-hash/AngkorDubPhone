@@ -17,6 +17,7 @@ import 'package:whisper_flutter_new/whisper_flutter_new.dart';
 
 import '../models/dubbing_models.dart';
 import '../models/voice_profile.dart';
+import 'auto_voice_detector.dart';
 import 'onnx_khmer_translator.dart';
 
 /// គំរូផ្ទៃក្នុងសម្រាប់រក្សាទុកឃ្លាចិនមួយប្រយោគ និងម៉ោងក្នុងកំណាត់ Chunk ២ នាទី
@@ -25,11 +26,22 @@ class _ChunkSpeechSegment {
     required this.startMs,
     required this.endMs,
     required this.chineseText,
+    this.detectedVoice,
   });
 
   final int startMs;
   final int endMs;
   final String chineseText;
+  final VoiceProfile? detectedVoice;
+
+  _ChunkSpeechSegment copyWithVoice(VoiceProfile profile) {
+    return _ChunkSpeechSegment(
+      startMs: startMs,
+      endMs: endMs,
+      chineseText: chineseText,
+      detectedVoice: profile,
+    );
+  }
 }
 
 /// គំរូផ្ទៃក្នុងសម្រាប់ File សំឡេងខ្មែរដែលបានឆ្លងកាត់ DSP និង Sync ម៉ោងរួចរាល់
@@ -98,6 +110,7 @@ class OfflinePipelineService {
   final FlutterTts _flutterTts = FlutterTts();
   final OnDeviceTranslatorModelManager _mlKitModelManager =
       OnDeviceTranslatorModelManager();
+  final AutoVoiceDetector _autoVoiceDetector = AutoVoiceDetector();
 
   bool _isCancelled = false;
   bool _ttsConfigured = false;
@@ -211,6 +224,7 @@ class OfflinePipelineService {
     required String inputVideoPath,
     required VoiceProfile voiceProfile,
     required bool removeOriginalVocals,
+    bool autoDetectVoice = false,
     required void Function(PipelineProgress progress) onProgress,
   }) async {
     _isCancelled = false;
@@ -388,7 +402,24 @@ class OfflinePipelineService {
               chunkDurationMs: chunkDurationMs,
             );
 
-            // លុប WAV 16kHz ចោលភ្លាមៗក្រោយ Whisper ស្ដាប់រួច ដើម្បីសន្សំទំហំ
+            // បើបើកមុខងារ Auto Voice Match៖ វិភាគ Pitch/វ័យ/ភេទលើសំឡេងដើមក្នុង WAV មុននឹងលុប File WAV
+            if (autoDetectVoice && chineseSegments.isNotEmpty) {
+              final List<_ChunkSpeechSegment> classified =
+                  <_ChunkSpeechSegment>[];
+              for (final _ChunkSpeechSegment seg in chineseSegments) {
+                final VoiceProfile detected =
+                    await _autoVoiceDetector.detectFromWavSegment(
+                  wavPath: speechWavPath,
+                  startMs: seg.startMs,
+                  endMs: seg.endMs,
+                  fallbackProfile: voiceProfile,
+                );
+                classified.add(seg.copyWithVoice(detected));
+              }
+              chineseSegments = classified;
+            }
+
+            // លុប WAV 16kHz ចោលភ្លាមៗក្រោយ Whisper & AutoVoiceDetector រួចរាល់ ដើម្បីសន្សំទំហំ
             await _safeDeleteFile(speechWavPath);
           }
           _throwIfCancelled();
@@ -426,6 +457,8 @@ class OfflinePipelineService {
             final String khmerText = _cleanKhmerTextForDubbing(rawKhmer);
             if (khmerText.isEmpty) continue;
 
+            final VoiceProfile activeVoice = seg.detectedVoice ?? voiceProfile;
+
             // ដំណាក់កាលទី ៤៖ អានជាសំឡេងខ្មែរ Offline + បម្លែងតាមសំឡេងតួអង្គទាំង ៦
             onProgress(
               PipelineProgress(
@@ -434,7 +467,7 @@ class OfflinePipelineService {
                 currentChunk: chunkNum,
                 totalChunks: totalChunks,
                 statusMessage:
-                    'Processing Chunk $chunkNum/$totalChunks: Synthesizing ${voiceProfile.englishName} (${s + 1}/${chineseSegments.length})...',
+                    'Processing Chunk $chunkNum/$totalChunks: Synthesizing ${activeVoice.khmerName} (${s + 1}/${chineseSegments.length})...',
               ),
             );
 
@@ -456,7 +489,7 @@ class OfflinePipelineService {
             final bool dspOk = await _applyCharacterVoiceDsp(
               inputPath: rawTtsPath,
               outputPath: dspWavPath,
-              profile: voiceProfile,
+              profile: activeVoice,
             );
             await _safeDeleteFile(rawTtsPath);
             if (!dspOk) continue;
@@ -492,6 +525,8 @@ class OfflinePipelineService {
                 chineseText: seg.chineseText,
                 khmerText: khmerText,
                 appliedSpeedRatio: appliedSpeed,
+                voiceKhmerName: activeVoice.khmerName,
+                isAutoDetectedVoice: autoDetectVoice && seg.detectedVoice != null,
               );
               allSubtitles.add(entry);
 

@@ -50,7 +50,8 @@ class _HomeScreenState extends State<HomeScreen> {
   VideoProbeInfo? _selectedVideoInfo;
   bool _isProbingVideo = false;
 
-  // ការកំណត់បញ្ចូលសំឡេង (តួអង្គលំនាំដើម = ជំទង់ប្រុស, កាត់សំឡេងចិនចេញ = បើក)
+  // ការកំណត់បញ្ចូលសំឡេង (Auto Voice ON ជាលំនាំដើម; Fallback = ជំទង់ប្រុស; កាត់សំឡេងចិនចេញ = បើក)
+  bool _autoDetectVoice = true;
   VoiceProfile _selectedVoice = VoiceProfile.presets[2];
   bool _removeOriginalVocals = true;
 
@@ -201,6 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
         inputVideoPath: _selectedVideoPath!,
         voiceProfile: _selectedVoice,
         removeOriginalVocals: _removeOriginalVocals,
+        autoDetectVoice: _autoDetectVoice,
         onProgress: (PipelineProgress p) {
           if (!mounted) return;
           setState(() {
@@ -672,7 +674,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// កាត Grid ២ ជួរសម្រាប់ជ្រើសរើសសំឡេងតួអង្គខ្មែរទាំង ៦ ប្រភេទ
+  /// កាត Grid ២ ជួរសម្រាប់ជ្រើសរើសសំឡេងតួអង្គខ្មែរទាំង ៦ ប្រភេទ + កុងតាក់ Auto Voice
   Widget _buildVoiceSelectorCard() {
     return Card(
       child: Padding(
@@ -688,12 +690,50 @@ class _HomeScreenState extends State<HomeScreen> {
                 color: Colors.white,
               ),
             ),
-            const SizedBox(height: 4),
-            const Text(
-              'Offline Khmer Neural/System TTS + FFmpeg pitch/EQ DSP',
-              style: TextStyle(fontSize: 12, color: _textSecondary),
+            const SizedBox(height: 10),
+            Container(
+              decoration: BoxDecoration(
+                color: _bgDark,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _autoDetectVoice
+                      ? _green.withOpacity(0.55)
+                      : _borderDark,
+                ),
+              ),
+              child: SwitchListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                activeColor: _green,
+                activeTrackColor: _green.withOpacity(0.32),
+                value: _autoDetectVoice,
+                onChanged: _isProcessing
+                    ? null
+                    : (bool val) => setState(() => _autoDetectVoice = val),
+                title: const Text(
+                  'Auto Match Voice (ចាប់សំឡេងស្វ័យប្រវត្តិ)',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                subtitle: Text(
+                  _autoDetectVoice
+                      ? 'ក្មេងនិយាយ ➔ សំឡេងក្មេង • ចាស់និយាយ ➔ សំឡេងចាស់'
+                      : 'ប្រើសំឡេងតែ ១ ប្រភេទខាងក្រោមសម្រាប់វីដេអូទាំងមូល',
+                  style: const TextStyle(fontSize: 11.5, color: _textSecondary),
+                ),
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            Text(
+              _autoDetectVoice
+                  ? 'Fallback voice if line is too short/noisy:'
+                  : 'Select fixed voice profile:',
+              style: const TextStyle(fontSize: 12, color: _textSecondary),
+            ),
+            const SizedBox(height: 10),
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -1024,6 +1064,29 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: _purple,
                             ),
                           ),
+                          if (item.voiceKhmerName != null) ...<Widget>[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _purple.withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                item.isAutoDetectedVoice
+                                    ? 'Auto: ${item.voiceKhmerName}'
+                                    : item.voiceKhmerName!,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                           // បង្ហាញស្លាកល្បឿន Smart Sync បើប្រយោគខ្មែរត្រូវបានបង្កើនល្បឿន (រហូតដល់ 1.35x)
                           if (item.appliedSpeedRatio > 1.01) ...<Widget>[
                             const SizedBox(width: 8),

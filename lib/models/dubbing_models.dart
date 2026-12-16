@@ -58,6 +58,8 @@ class SubtitleEntry {
     required this.chineseText,
     required this.khmerText,
     this.appliedSpeedRatio = 1.0,
+    this.voiceKhmerName,
+    this.isAutoDetectedVoice = false,
   });
 
   /// លេខកំណាត់វីដេអូ (Chunk) ដែលប្រយោគនេះស្ថិតនៅ (ចាប់ពី 0)
@@ -77,6 +79,12 @@ class SubtitleEntry {
 
   /// កម្រិតបង្កើនល្បឿន `atempo` ដែល Stage 5 បានប្រើ (1.0 - 1.35x) ដើម្បីកុំឱ្យសំឡេងជាន់គ្នា
   final double appliedSpeedRatio;
+
+  /// ឈ្មោះសំឡេងតួអង្គខ្មែរដែលបានប្រើសម្រាប់ប្រយោគនេះ (ឧ. ក្មេងប្រុស, មនុស្សចាស់ស្រី)
+  final String? voiceKhmerName;
+
+  /// ត្រឡប់ true បើសំឡេងតួអង្គត្រូវបានចាប់ដោយ Auto Voice Detector
+  final bool isAutoDetectedVoice;
 
   /// បង្ហាញម៉ោងជាទម្រង់ `MM:SS -> MM:SS` ក្នុងតារាង Live Subtitle
   String get formattedTimeRange =>
