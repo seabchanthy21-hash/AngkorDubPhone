@@ -77,6 +77,8 @@ jobs:
           cp /tmp/angkor_backup/pubspec.yaml pubspec.yaml
           cp /tmp/angkor_backup/ios/Podfile ios/Podfile
           cp /tmp/angkor_backup/ios/Runner/Info.plist ios/Runner/Info.plist
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.5;/g' ios/Runner.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 15.5" ios/Flutter/AppFrameworkInfo.plist || true
 
       - name: Install Flutter Packages & CocoaPods
         run: |
