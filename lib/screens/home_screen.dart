@@ -129,14 +129,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _pickVideo() async {
     if (_isProcessing) return;
 
-    final FilePickerResult? picked = await FilePicker.platform.pickFiles(
+    final PlatformFile? picked = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const <String>['mp4', 'mov', 'mkv'],
-      allowMultiple: false,
     );
 
-    if (picked == null || picked.files.single.path == null) return;
-    final String path = picked.files.single.path!;
+    if (picked == null || picked.path == null) return;
+    final String path = picked.path!;
 
     setState(() {
       _isProbingVideo = true;
@@ -290,9 +289,9 @@ class _HomeScreenState extends State<HomeScreen> {
         await Permission.photosAddOnly.request();
       }
 
-      final bool hasAccess = await Gal.hasAccess(toAlbum: true);
+      final bool hasAccess = await Gal.hasPermission(toAlbum: true);
       if (!hasAccess) {
-        final bool granted = await Gal.requestAccess(toAlbum: true);
+        final bool granted = await Gal.requestPermission(toAlbum: true);
         if (!granted) {
           throw StateError('Gallery permission denied.');
         }

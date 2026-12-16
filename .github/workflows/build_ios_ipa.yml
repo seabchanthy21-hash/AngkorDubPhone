@@ -80,9 +80,10 @@ jobs:
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.5;/g' ios/Runner.xcodeproj/project.pbxproj
           /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 15.5" ios/Flutter/AppFrameworkInfo.plist || true
 
-      - name: Install Flutter Packages & CocoaPods
+      - name: Install Flutter Packages, Verify Dart & CocoaPods
         run: |
           flutter pub get
+          flutter analyze --no-fatal-infos
           cd ios
           pod install --repo-update
           cd ..
