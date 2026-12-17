@@ -70,7 +70,7 @@ jobs:
   build-ios-ipa:
     name: Build Unsigned iOS IPA
     needs: [dart-analyze, export-khmer-tts]
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
