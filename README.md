@@ -6,7 +6,7 @@
 - **Flutter / Dart** (ចំណុចប្រទាក់ Dark Mode ទំនើប)
 - **FFmpeg (`ffmpeg_kit_flutter_new`)** (កាត់វីដេអូ 2 នាទី, បំបែកសំឡេង, កាត់សំឡេងនិយាយចិន, បម្លែងសំឡេង 6 ប្រភេទ, តម្រឹមម៉ោង និងបញ្ចូលវីដេអូ)
 - **Whisper.cpp (`whisper_flutter_new`)** (ស្ដាប់សំឡេងភាសាចិនចេញជាអត្ថបទ និងពេលវេលា Timestamp)
-- **Google ML Kit (`google_mlkit_translation`)** (បកប្រែភាសាចិន ➔ ខ្មែរ Offline)
+- **NLLB-200 Direct Translation (`flutter_onnxruntime` + `boat1603/nllb-200-distilled-600M-mobile`)** (បកប្រែផ្ទាល់ **ចិន ➔ ខ្មែរ** តែមួយតង់ ១០០% Offline បន្ទាប់ពីទាញយក Model លើកដំបូងតាម 4G/5G ឬ Wi-Fi)
 - **Sherpa-ONNX Neural Khmer TTS (`sherpa_onnx` + Meta MMS Khmer VITS)** (អានអត្ថបទខ្មែរចេញជាសំឡេង ១០០% Offline លើ **iPhone 12 Pro** ព្រោះ iOS មិនមានសំឡេងខ្មែរក្នុងប្រព័ន្ធទេ; និងមាន `flutter_tts` ជាជម្រើសបម្រុងលើ Android)
 
 ---
@@ -25,9 +25,11 @@ ToolDubPhoneIOS/
 │   │   ├── dubbing_models.dart                   # គំរូទិន្នន័យ (Subtitle, Progress, Result, Stage)
 │   │   └── voice_profile.dart                    # គំរូសំឡេងតួអង្គ ៦ ប្រភេទ និងរូបមន្ត FFmpeg DSP
 │   ├── services/
-│   │   └── offline_pipeline_service.dart         # ម៉ាស៊ីនស្នូល ៥ ដំណាក់កាល (កាត់ Chunk -> Whisper -> បកប្រែ -> Sherpa TTS -> Sync -> Merge)
+│   │   ├── auto_voice_detector.dart              # វិភាគប្រេកង់សំឡេងដើមចាប់តួអង្គ ក្មេង/ជំទង់/ចាស់ ស្វ័យប្រវត្តិ
+│   │   ├── nllb_khmer_translator.dart            # ម៉ាស៊ីនបកប្រែផ្ទាល់ ចិន ➔ ខ្មែរ (NLLB-200 ONNX + ទាញយកតាម 4G/Wi-Fi)
+│   │   └── offline_pipeline_service.dart         # ម៉ាស៊ីនស្នូល ៥ ដំណាក់កាល (កាត់ Chunk -> Whisper -> NLLB-200 -> Sherpa TTS -> Sync -> Merge)
 │   └── screens/
-│       └── home_screen.dart                      # អេក្រង់មេ (ជ្រើសរើសវីដេអូ, សំឡេង, Progress, Video Preview, Save Gallery)
+│       └── home_screen.dart                      # អេក្រង់មេ (រើសវីដេអូពី Photos/Files, សំឡេង, Progress, Video Preview, Save Gallery)
 ├── android/
 │   └── app/
 │       ├── build.gradle                          # ការកំណត់ Android SDK (minSdk 24, arm64-v8a)
@@ -52,9 +54,9 @@ ToolDubPhoneIOS/
    - ប្រើ Model ទំហំស្រាល `ggml-base.bin` (`WhisperModel.base`) កំណត់ `language: 'zh'` ដើម្បីចាប់យកអក្សរចិន និងម៉ោង `fromTs` ➔ `toTs` យ៉ាងជាក់លាក់។
    - បន្ទាប់ពីស្ដាប់រួច ឯកសារ WAV ត្រូវបានលុបភ្លាមៗដើម្បីសន្សំ RAM និងទំហំផ្ទុក។
 
-3. **ដំណាក់កាលទី ៣ — បកប្រែភាសាចិន ➔ ខ្មែរ Offline (`google_mlkit_translation`)**
-   - ពេលបើកកម្មវិធីលើកដំបូង កម្មវិធីពិនិត្យ និងទាញយកកញ្ចប់ភាសា Offline (`zh` និង `km` ប្រហែល 30MB) មកទុកក្នុងទូរស័ព្ទ។
-   - បន្ទាប់មកដំណើរការបកប្រែ Offline ទាំងស្រុង និងសម្រួលឃ្លាខ្មែរ (`។ `) ឱ្យ TTS អានបានរលូន។
+3. **ដំណាក់កាលទី ៣ — បកប្រែផ្ទាល់ ភាសាចិន ➔ ខ្មែរ Offline (`NLLB-200 ONNX`)**
+   - ពេលបើកកម្មវិធីលើកដំបូង កម្មវិធីទាញយក Model បកប្រែផ្ទាល់ **`nllb-200-distilled-600M-mobile`** (~628 MB) ដោយប្រើ Dart HTTP ដែលដំណើរការទាំង **អ៊ីនធឺណិតទូរស័ព្ទ (4G/5G)** និង **Wi-Fi**។
+   - បន្ទាប់មកដំណើរការបកប្រែផ្ទាល់ **ចិន (`zho_Hans`) ➔ ខ្មែរ (`khm_Khmr`)** ដោយមិនឆ្លងកាត់ភាសាអង់គ្លេសឡើយ ព្រមទាំងសម្រួលឃ្លាខ្មែរ (`។ `) ឱ្យ TTS អានបានធម្មជាតិ។
 
 4. **ដំណាក់កាលទី ៤ — អានជាសំឡេងខ្មែរ Offline និងបម្លែងសំឡេង ៦ តួអង្គ (`sherpa_onnx` / `flutter_tts` + `FFmpeg DSP`)**
    - ប្រើ **Sherpa-ONNX** (`model.onnx` + `tokens.txt` ពី `facebook/mms-tts` `khm`) ជាម៉ាស៊ីនសំឡេងខ្មែរ Offline ស្នូលលើ **iPhone 12 Pro** (និងបម្រុង `flutter_tts` `km-KH` លើ Android)។
@@ -89,4 +91,4 @@ ToolDubPhoneIOS/
      - បើក **Settings → Privacy & Security → Developer Mode → On** (Restart iPhone បើទើបបើកដំបូង)។
      - ចូល **Settings → General → VPN & Device Management** ➔ ចុច **Trust** Apple ID របស់អ្នក។
 4. **ការបើកប្រើលើកដំបូង (First Launch)៖**
-   - បើកកម្មវិធីលើកដំបូងពេលមាន Wi-Fi ដើម្បីឱ្យ ML Kit ទាញយក Model ចិន/ខ្មែរ (~30MB) និង Whisper ទាញយក `ggml-base.bin` (~142MB)។ ចំណែកសំឡេងខ្មែរ **Sherpa-ONNX** ត្រូវបានខ្ចប់ក្នុង `.ipa` រួចស្រេច! បន្ទាប់មកអាចប្រើ **១០០% Offline**។
+   - បើកកម្មវិធីលើកដំបូងពេលមាន **4G/5G ឬ Wi-Fi** ដើម្បីទាញយក Model បកប្រែផ្ទាល់ NLLB-200 (~628 MB) និង Whisper `ggml-base.bin` (~142 MB) មកទុកក្នុងទូរស័ព្ទម្ដងគត់។ ចំណែកសំឡេងខ្មែរ **Sherpa-ONNX** ត្រូវបានខ្ចប់ក្នុង `.ipa` រួចស្រេច! បន្ទាប់មកអាចជ្រើសរើសវីដេអូពី **Photos** ឬ **Files** ហើយដំណើរការ **១០០% Offline**។

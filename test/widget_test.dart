@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:angkor_dub_mobile/models/voice_profile.dart';
 import 'package:angkor_dub_mobile/services/auto_voice_detector.dart';
+import 'package:angkor_dub_mobile/services/nllb_khmer_translator.dart';
 
 Int16List _generateTonePcm({
   required double freqHz,
@@ -61,5 +62,38 @@ void main() {
       fallbackProfile: fallback,
     );
     expect(childBoy.id, 'child_boy');
+  });
+
+  test('NllbBpeTokenizer encodes Chinese and decodes Khmer tokens cleanly', () {
+    final Map<String, dynamic> mockTokenizerJson = <String, dynamic>{
+      'model': <String, dynamic>{
+        'vocab': <String, dynamic>{
+          '<s>': 0,
+          '<pad>': 1,
+          '</s>': 2,
+          '<unk>': 3,
+          '▁你': 10,
+          '好': 11,
+          '▁សួ': 20,
+          'ស្ដី': 21,
+          'khm_Khmr': 256092,
+          'zho_Hans': 256200,
+        },
+        'merges': <String>[
+          '▁ 你',
+          '▁ សួ',
+        ],
+      },
+    };
+
+    final NllbBpeTokenizer tokenizer =
+        NllbBpeTokenizer.fromJsonMap(mockTokenizerJson);
+
+    final List<int> encoded = tokenizer.encodeChinese('你好');
+    expect(encoded, <int>[256200, 10, 11, 2]);
+
+    final String decoded =
+        tokenizer.decodeKhmer(<int>[2, 256092, 20, 21, 2]);
+    expect(decoded, 'សួស្ដី');
   });
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:video_player/video_player.dart';
@@ -40,10 +41,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final OfflinePipelineService _pipeline = OfflinePipelineService();
   final ScrollController _subtitleScrollController = ScrollController();
 
-  // ស្ថានភាព Model Offline (ML Kit ចិន/ខ្មែរ + TTS ខ្មែរ)
+  // ស្ថានភាព Model Offline (NLLB-200 ចិន➔ខ្មែរ + Sherpa-ONNX TTS ខ្មែរ)
   OfflineModelsStatus? _modelsStatus;
   bool _isCheckingModels = false;
   String? _modelStatusMessage;
+  double? _modelDownloadProgress;
 
   // ព័ត៌មានវីដេអូដែលអ្នកប្រើប្រាស់បានជ្រើសរើស
   String? _selectedVideoPath;
@@ -81,20 +83,24 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  /// ពិនិត្យ និងទាញយកកញ្ចប់ភាសា ML Kit (~30MB) ដោយស្វ័យប្រវត្តិពេលបើកកម្មវិធីលើកដំបូង
+  /// ពិនិត្យ និងទាញយក Model បកប្រែផ្ទាល់ចិន➔ខ្មែរ (NLLB-200 ONNX) តាម 4G/5G ឬ Wi-Fi ពេលបើកកម្មវិធី
   Future<void> _initOfflineModelsOnLaunch() async {
     setState(() {
       _isCheckingModels = true;
-      _modelStatusMessage = 'Verifying offline translation packs...';
+      _modelDownloadProgress = null;
+      _modelStatusMessage = 'Checking direct NLLB-200 (zh→km) offline models...';
     });
 
     try {
       OfflineModelsStatus status = await _pipeline.checkOfflineModelsStatus();
       if (!status.translationPacksReady) {
         status = await _pipeline.ensureOfflineTranslationModels(
-          onStatus: (String msg) {
+          onStatus: (String msg, double? progress) {
             if (mounted) {
-              setState(() => _modelStatusMessage = msg);
+              setState(() {
+                _modelStatusMessage = msg;
+                _modelDownloadProgress = progress;
+              });
             }
           },
         );
@@ -106,33 +112,47 @@ class _HomeScreenState extends State<HomeScreen> {
               ? 'System Khmer TTS (km-KH)'
               : 'No Khmer TTS found';
 
-      final String mtLabel = status.khmerMtModelReady
-          ? 'Offline zh->en->km'
-          : 'Missing en->km ONNX model';
+      final String mtLabel = status.nllbTranslationReady
+          ? 'Direct zh→km NLLB-200 ready'
+          : 'Tap Setup Packs to download NLLB-200';
 
       if (!mounted) return;
       setState(() {
         _modelsStatus = status;
+        _modelDownloadProgress = null;
         _modelStatusMessage = status.khmerTtsAvailable
-            ? '$mtLabel • $ttsLabel ready'
+            ? '$mtLabel • $ttsLabel'
             : '$mtLabel • Bundle Khmer ONNX TTS or install km-KH voice';
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _modelStatusMessage =
-            'Offline pack check pending ($e). Tap badge to retry.';
+            'Download paused/failed ($e). Tap Setup Packs to retry (4G/Wi-Fi).';
       });
     } finally {
       if (mounted) {
-        setState(() => _isCheckingModels = false);
+        setState(() {
+          _isCheckingModels = false;
+          _modelDownloadProgress = null;
+        });
       }
     }
   }
 
-  /// បើក File Picker ជ្រើសរើសវីដេអូ (.mp4, .mov, .mkv) រួចប្រើ FFprobe ពិនិត្យប្រវែង
-  Future<void> _pickVideo() async {
-    if (_isProcessing) return;
+  /// ជ្រើសរើសវីដេអូដោយផ្ទាល់ពីកម្មវិធី Photos លើ iPhone / Android Gallery
+  Future<void> _pickVideoFromPhotos() async {
+    if (_isProcessing || _isProbingVideo) return;
+
+    final ImagePicker picker = ImagePicker();
+    final XFile? picked = await picker.pickVideo(source: ImageSource.gallery);
+    if (picked == null) return;
+    await _loadSelectedVideo(picked.path);
+  }
+
+  /// ជ្រើសរើសវីដេអូ (.mp4, .mov, .mkv) ពីកម្មវិធី Files / iCloud Drive
+  Future<void> _pickVideoFromFiles() async {
+    if (_isProcessing || _isProbingVideo) return;
 
     final PlatformFile? picked = await FilePicker.pickFile(
       type: FileType.custom,
@@ -140,7 +160,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
 
     if (picked == null || picked.path == null) return;
-    final String path = picked.path!;
+    await _loadSelectedVideo(picked.path!);
+  }
+
+  /// ផ្ទុកឯកសារវីដេអូដែលបានជ្រើស ហើយប្រើ FFprobe ពិនិត្យប្រវែង និងព័ត៌មាន Stream
+  Future<void> _loadSelectedVideo(String path) async {
 
     setState(() {
       _isProbingVideo = true;
@@ -484,7 +508,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// ផ្ទាំងជូនដំណឹងខាងលើបង្ហាញស្ថានភាព Model Offline
+  /// ផ្ទាំងជូនដំណឹងខាងលើបង្ហាញស្ថានភាព Model Offline និងរបារវឌ្ឍនភាពពេលទាញយក
   Widget _buildOfflineBanner() {
     final bool ready = _modelsStatus?.translationPacksReady ?? false;
     final bool ttsOk = _modelsStatus?.khmerTtsAvailable ?? true;
@@ -497,20 +521,37 @@ class _HomeScreenState extends State<HomeScreen> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: statusColor.withOpacity(0.35)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Icon(
-            ready ? Icons.verified_user_rounded : Icons.cloud_download_rounded,
-            size: 18,
-            color: statusColor,
+          Row(
+            children: <Widget>[
+              Icon(
+                ready ? Icons.verified_user_rounded : Icons.cloud_download_rounded,
+                size: 18,
+                color: statusColor,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _modelStatusMessage!,
+                  style: const TextStyle(fontSize: 12.5, color: Colors.white70),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              _modelStatusMessage!,
-              style: const TextStyle(fontSize: 12.5, color: Colors.white70),
+          if (_isCheckingModels && _modelDownloadProgress != null) ...<Widget>[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: _modelDownloadProgress!.clamp(0.0, 1.0),
+                minHeight: 5,
+                backgroundColor: _borderDark,
+                valueColor: const AlwaysStoppedAnimation<Color>(_purple),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -559,7 +600,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 12),
             InkWell(
-              onTap: (_isProcessing || _isProbingVideo) ? null : _pickVideo,
+              onTap: (_isProcessing || _isProbingVideo)
+                  ? null
+                  : _pickVideoFromPhotos,
               borderRadius: BorderRadius.circular(14),
               child: Container(
                 width: double.infinity,
@@ -597,7 +640,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               SizedBox(height: 8),
                               Text(
-                                'Tap to select MP4, MOV, or MKV video',
+                                'Pick video from iPhone Photos or Files',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w600,
                                   color: Colors.white,
@@ -605,7 +648,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               SizedBox(height: 4),
                               Text(
-                                'Supports 10+ min videos via OOM-safe 2-min chunking',
+                                'Supports MP4, MOV, MKV • OOM-safe 2-min chunking',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: _textSecondary,
@@ -655,12 +698,53 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                               const Icon(
-                                Icons.swap_horiz_rounded,
-                                color: _textSecondary,
+                                Icons.check_circle_rounded,
+                                color: _green,
                               ),
                             ],
                           ),
               ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: (_isProcessing || _isProbingVideo)
+                        ? null
+                        : _pickVideoFromPhotos,
+                    icon: const Icon(Icons.photo_library_rounded, size: 18),
+                    label: const Text('From Photos'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _purple.withOpacity(0.18),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: _purple.withOpacity(0.45)),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: (_isProcessing || _isProbingVideo)
+                        ? null
+                        : _pickVideoFromFiles,
+                    icon: const Icon(Icons.folder_open_rounded, size: 18),
+                    label: const Text('From Files'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white70,
+                      side: const BorderSide(color: _borderDark),
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

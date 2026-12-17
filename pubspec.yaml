@@ -22,11 +22,8 @@ dependencies:
   # [ដំណាក់កាល ២] ម៉ាស៊ីន Whisper.cpp Offline សម្រាប់ស្ដាប់សំឡេងចិនចេញជាអក្សរ និងម៉ោង (Timestamps)
   whisper_flutter_new: ^1.0.1
 
-  # [ដំណាក់កាល ៣A] ម៉ាស៊ីន Google ML Kit On-Device សម្រាប់បកប្រែ ចិន ➔ អង់គ្លេស Offline
-  google_mlkit_translation: ^1.0.3
-
-  # [ដំណាក់កាល ៣B] ម៉ាស៊ីន ONNX Runtime (flutter_onnxruntime) សម្រាប់បកប្រែ អង់គ្លេស ➔ ខ្មែរ Offline
-  # ប្រើ onnxruntime-objc 1.28.0 ដំណើរការរលូនលើ iOS 16+ និង Android
+  # [ដំណាក់កាល ៣] ម៉ាស៊ីន ONNX Runtime (flutter_onnxruntime) សម្រាប់បកប្រែ ចិន ➔ ខ្មែរ ដោយផ្ទាល់ ១ តង់ (NLLB-200 Mobile)
+  # ដំណើរការ ១០០% Offline លើ iOS 16+ និង Android (មិនពឹង Google ML Kit ទេ)
   flutter_onnxruntime: ^1.10.0
 
   # [ដំណាក់កាល ៤ - សំខាន់សម្រាប់ iPhone 12 Pro / iOS]
@@ -36,7 +33,8 @@ dependencies:
   # [ដំណាក់កាល ៤ - ជំនួយបម្រុងលើ Android] ម៉ាស៊ីន Text-to-Speech (km-KH) លើប្រព័ន្ធ Android
   flutter_tts: ^4.2.4
 
-  # ជ្រើសរើសវីដេអូពីទូរស័ព្ទ, ចាក់វីដេអូមើលសាកល្បង, និងរក្សាទុកចូល Gallery/Photos
+  # ជ្រើសរើសវីដេអូពីកម្មវិធី Photos (image_picker) និង Files (file_picker), ចាក់សាកល្បង, និងរក្សាទុកចូល Gallery
+  image_picker: ^1.2.4
   file_picker: ^13.0.0
   video_player: ^2.14.0
   gal: ^3.0.1
@@ -64,11 +62,9 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
 
-  # ទីតាំងផ្ទុក Logo និង Model Offline៖
+  # ទីតាំងផ្ទុក Logo និង Model TTS ខ្មែរ Offline៖
   # - assets/icon/      : App Logo PNG (1024x1024)
   # - assets/khmer_tts/ : Sherpa-ONNX Khmer TTS (model.onnx + tokens.txt)
-  # - assets/en_khm_mt/ : OPUS-MT English->Khmer ONNX (encoder_model.onnx + decoder_model.onnx + vocab.json)
   assets:
     - assets/icon/app_icon.png
     - assets/khmer_tts/
-    - assets/en_khm_mt/

@@ -9,7 +9,6 @@ import 'package:ffmpeg_kit_flutter_new/stream_information.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa_onnx;
@@ -18,7 +17,7 @@ import 'package:whisper_flutter_new/whisper_flutter_new.dart';
 import '../models/dubbing_models.dart';
 import '../models/voice_profile.dart';
 import 'auto_voice_detector.dart';
-import 'onnx_khmer_translator.dart';
+import 'nllb_khmer_translator.dart';
 
 /// គំរូផ្ទៃក្នុងសម្រាប់រក្សាទុកឃ្លាចិនមួយប្រយោគ និងម៉ោងក្នុងកំណាត់ Chunk ២ នាទី
 class _ChunkSpeechSegment {
@@ -108,8 +107,7 @@ class OfflinePipelineService {
 
   final Whisper _whisper;
   final FlutterTts _flutterTts = FlutterTts();
-  final OnDeviceTranslatorModelManager _mlKitModelManager =
-      OnDeviceTranslatorModelManager();
+  final NllbKhmerTranslator _nllbTranslator = NllbKhmerTranslator();
   final AutoVoiceDetector _autoVoiceDetector = AutoVoiceDetector();
 
   bool _isCancelled = false;
@@ -122,56 +120,36 @@ class OfflinePipelineService {
     await FFmpegKit.cancel();
   }
 
-  /// ពិនិត្យមើលថាតើកញ្ចប់ភាសា ML Kit (ចិន/អង់គ្លេស), ONNX MT (អង់គ្លេស->ខ្មែរ),
-  /// Sherpa-ONNX ខ្មែរ និង System TTS មានស្រាប់លើម៉ាស៊ីនឬនៅ
+  /// ពិនិត្យមើលថាតើ Model NLLB-200 (ចិន ➔ ខ្មែរ), Sherpa-ONNX ខ្មែរ និង System TTS មានស្រាប់ឬនៅ
   Future<OfflineModelsStatus> checkOfflineModelsStatus() async {
-    final bool zhReady = await _mlKitModelManager.isModelDownloaded(
-      TranslateLanguage.chinese.bcpCode,
-    );
-    final bool enReady = await _mlKitModelManager.isModelDownloaded(
-      TranslateLanguage.english.bcpCode,
-    );
-    final bool kmMtReady = await _isKhmerMtAssetAvailable();
+    final bool nllbReady = await _nllbTranslator.isModelDownloaded();
     final bool sherpaReady = await _ensureSherpaKhmerModelFiles() != null;
     final bool systemTtsReady = await _isSystemKhmerTtsAvailable();
 
     return OfflineModelsStatus(
-      chineseTranslationReady: zhReady,
-      englishTranslationReady: enReady,
-      khmerMtModelReady: kmMtReady,
+      nllbTranslationReady: nllbReady,
       sherpaKhmerTtsReady: sherpaReady,
       systemKhmerTtsReady: systemTtsReady,
     );
   }
 
-  /// ពិនិត្យ និងទាញយកកញ្ចប់ភាសា Offline របស់ Google ML Kit (`zh` និង `en` ~30MB ក្នុងមួយភាសា)
-  /// ប្រសិនបើមិនទាន់មានក្នុងម៉ាស៊ីន ដើម្បីឱ្យការបកប្រែលើកក្រោយមិនត្រូវការអ៊ីនធឺណិត
+  /// ទាញយក Model បកប្រែ NLLB-200 (ចិន ➔ ខ្មែរ ដោយផ្ទាល់ ~628 MB) តាម Dart HttpClient
+  /// ដែលដំណើរការបាន **ទាំង 4G/5G Mobile Data និង Wi-Fi**
   Future<OfflineModelsStatus> ensureOfflineTranslationModels({
-    void Function(String message)? onStatus,
+    void Function(String message, double? progress)? onStatus,
   }) async {
-    final String zhCode = TranslateLanguage.chinese.bcpCode;
-    final String enCode = TranslateLanguage.english.bcpCode;
-
-    if (!await _mlKitModelManager.isModelDownloaded(zhCode)) {
-      onStatus?.call('Downloading offline Chinese language pack (~30MB)...');
-      final bool ok = await _mlKitModelManager.downloadModel(
-        zhCode,
-        isWifiRequired: false,
+    if (!await _nllbTranslator.isModelDownloaded()) {
+      await _nllbTranslator.downloadModelsIfNeeded(
+        onProgress: (ModelDownloadProgress p) {
+          final String mbText =
+              '${p.downloadedMb.toStringAsFixed(0)}/${p.totalMb.toStringAsFixed(0)} MB';
+          final int pct = (p.fraction * 100).round();
+          onStatus?.call(
+            'Downloading Chinese→Khmer NLLB-200 ($mbText • $pct%)...',
+            p.fraction,
+          );
+        },
       );
-      if (!ok) {
-        throw StateError('Failed to download offline Chinese ML Kit model.');
-      }
-    }
-
-    if (!await _mlKitModelManager.isModelDownloaded(enCode)) {
-      onStatus?.call('Downloading offline English pivot pack (~30MB)...');
-      final bool ok = await _mlKitModelManager.downloadModel(
-        enCode,
-        isWifiRequired: false,
-      );
-      if (!ok) {
-        throw StateError('Failed to download offline English ML Kit model.');
-      }
     }
 
     return checkOfflineModelsStatus();
@@ -244,14 +222,12 @@ class OfflinePipelineService {
     await dubbedChunksDir.create(recursive: true);
     await outputDir.create(recursive: true);
 
-    OnDeviceTranslator? zhToEnTranslator;
-    OnnxKhmerTranslator? enToKhmerModel;
     sherpa_onnx.OfflineTts? sherpaTts;
     final List<SubtitleEntry> allSubtitles = <SubtitleEntry>[];
 
     try {
       // ------------------------------------------------------------------
-      // មុនចាប់ផ្ដើម៖ ពិនិត្យ ML Kit (ចិន->អង់គ្លេស), ONNX MT (អង់គ្លេស->ខ្មែរ) និង TTS ខ្មែរ
+      // មុនចាប់ផ្ដើម៖ ពិនិត្យ/ទាញយក NLLB-200 (ចិន ➔ ខ្មែរ ដោយផ្ទាល់) និងរៀបចំ TTS ខ្មែរ
       // ------------------------------------------------------------------
       onProgress(
         const PipelineProgress(
@@ -259,15 +235,15 @@ class OfflinePipelineService {
           overallProgress: 0.02,
           currentChunk: 0,
           totalChunks: 0,
-          statusMessage: 'Checking offline translation & Khmer TTS engines...',
+          statusMessage: 'Checking offline NLLB-200 & Khmer TTS engines...',
         ),
       );
 
       await ensureOfflineTranslationModels(
-        onStatus: (String msg) => onProgress(
+        onStatus: (String msg, double? dlFrac) => onProgress(
           PipelineProgress(
             stage: PipelineStage.preparingModels,
-            overallProgress: 0.03,
+            overallProgress: dlFrac != null ? (0.02 + dlFrac * 0.04) : 0.03,
             currentChunk: 0,
             totalChunks: 0,
             statusMessage: msg,
@@ -276,14 +252,7 @@ class OfflinePipelineService {
       );
       _throwIfCancelled();
 
-      if (!await _isKhmerMtAssetAvailable()) {
-        throw StateError(
-          'Offline English->Khmer ONNX model is missing in assets/en_khm_mt/.',
-        );
-      }
-
-      enToKhmerModel = OnnxKhmerTranslator();
-      await enToKhmerModel.init(modelBasePath: 'assets/en_khm_mt');
+      await _nllbTranslator.init();
 
       sherpaTts = await _createSherpaKhmerTtsIfAvailable();
       if (sherpaTts == null) {
@@ -296,10 +265,6 @@ class OfflinePipelineService {
         }
         await _configureSystemKhmerTts();
       }
-      zhToEnTranslator = OnDeviceTranslator(
-        sourceLanguage: TranslateLanguage.chinese,
-        targetLanguage: TranslateLanguage.english,
-      );
 
       final VideoProbeInfo sourceInfo = await probeVideoInfo(inputVideoPath);
       if (sourceInfo.duration <= Duration.zero) {
@@ -434,7 +399,7 @@ class OfflinePipelineService {
                 ? 0.0
                 : (s + 1) / chineseSegments.length;
 
-            // ដំណាក់កាលទី ៣៖ បកប្រែ ចិន ➔ អង់គ្លេស (ML Kit) ➔ ខ្មែរ (ONNX OPUS-MT >>khm<<)
+            // ដំណាក់កាលទី ៣៖ បកប្រែ ចិន ➔ ខ្មែរ ដោយផ្ទាល់ ១ តង់ (NLLB-200 Mobile)
             onProgress(
               PipelineProgress(
                 stage: PipelineStage.translatingMlKit,
@@ -446,14 +411,10 @@ class OfflinePipelineService {
               ),
             );
 
-            final String englishPivot =
-                await zhToEnTranslator.translateText(seg.chineseText);
-            final String rawKhmer = englishPivot.trim().isEmpty
-                ? ''
-                : await enToKhmerModel.translateToKhmer(
-                    englishPivot.trim(),
-                    maxNewTokens: 96,
-                  );
+            final String rawKhmer = await _nllbTranslator.translateChineseToKhmer(
+              seg.chineseText,
+              maxNewTokens: 96,
+            );
             final String khmerText = _cleanKhmerTextForDubbing(rawKhmer);
             if (khmerText.isEmpty) continue;
 
@@ -629,10 +590,9 @@ class OfflinePipelineService {
         processingDuration: totalStopwatch.elapsed,
       );
     } finally {
-      // ដោះលែង Native Memory របស់ Sherpa-ONNX, ONNX MT, ML Kit Translator និងលុប Temp Job Directory
+      // ដោះលែង Native Memory របស់ Sherpa-ONNX, NLLB-200 និងលុប Temp Job Directory
       sherpaTts?.free();
-      await enToKhmerModel?.release();
-      await zhToEnTranslator?.close();
+      await _nllbTranslator.release();
       await _safeDeleteDir(jobDir);
     }
   }
@@ -810,18 +770,6 @@ class OfflinePipelineService {
         .replaceAll(RegExp(r'\s{2,}'), ' ')
         .replaceAll('។', '។ ')
         .trim();
-  }
-
-  /// ពិនិត្យថាតើមាន Model បកប្រែ English -> Khmer ONNX នៅក្នុង assets/en_khm_mt/ ឬអត់
-  Future<bool> _isKhmerMtAssetAvailable() async {
-    try {
-      await rootBundle.load('assets/en_khm_mt/encoder_model.onnx');
-      await rootBundle.load('assets/en_khm_mt/decoder_model.onnx');
-      await rootBundle.loadString('assets/en_khm_mt/vocab.json');
-      return true;
-    } catch (_) {
-      return false;
-    }
   }
 
   /// ពិនិត្យ និងចម្លង Model Khmer VITS (`model.onnx`, `tokens.txt`) ពី Assets ទៅក្នុង

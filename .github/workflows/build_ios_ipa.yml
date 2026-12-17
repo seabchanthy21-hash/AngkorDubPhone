@@ -64,48 +64,12 @@ jobs:
           retention-days: 3
 
   # ------------------------------------------------------------------------
-  # ជំហានទី ១C៖ បម្លែង Model បកប្រែ English -> Khmer (OPUS-MT INT8 ONNX)
-  # ------------------------------------------------------------------------
-  export-en-khm-mt:
-    name: Prepare English->Khmer Translation (ONNX INT8)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.10
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-
-      - name: Install Optimum, Transformers & ONNXRuntime
-        run: |
-          python -m pip install --upgrade pip
-          pip install --no-cache-dir "numpy<2" torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install --no-cache-dir "optimum[onnxruntime]==1.23.3" "transformers==4.46.3" sentencepiece onnx==1.16.2 onnxruntime==1.19.2
-
-      - name: Export & Quantize EN->KM ONNX Model
-        run: |
-          python scripts/export_en_khm_mt_onnx.py --output-dir assets/en_khm_mt --verify
-
-      - name: Upload EN->KM ONNX Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: en-khm-mt-onnx
-          path: |
-            assets/en_khm_mt/encoder_model.onnx
-            assets/en_khm_mt/decoder_model.onnx
-            assets/en_khm_mt/vocab.json
-            assets/en_khm_mt/tokenizer_config.json
-            assets/en_khm_mt/generation_config.json
-          retention-days: 3
-
-  # ------------------------------------------------------------------------
   # ជំហានទី ២៖ Build iOS App (.ipa) នៅលើ Cloud macOS ដោយប្រើ Xcode & CocoaPods
+  # (NLLB-200 Chinese->Khmer Translation Model ត្រូវបានទាញយកក្នុង App ផ្ទាល់តាម 4G/Wi-Fi ដើម្បីឱ្យ IPA តូច)
   # ------------------------------------------------------------------------
   build-ios-ipa:
     name: Build Unsigned iOS IPA
-    needs: [dart-analyze, export-khmer-tts, export-en-khm-mt]
+    needs: [dart-analyze, export-khmer-tts]
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -116,12 +80,6 @@ jobs:
         with:
           name: khmer-tts-onnx
           path: assets/khmer_tts
-
-      - name: Download EN->KM Translation ONNX Model into assets
-        uses: actions/download-artifact@v4
-        with:
-          name: en-khm-mt-onnx
-          path: assets/en_khm_mt
 
       - name: Set up Flutter (Stable)
         uses: subosito/flutter-action@v2
