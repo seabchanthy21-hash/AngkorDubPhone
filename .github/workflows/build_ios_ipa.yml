@@ -70,7 +70,7 @@ jobs:
   build-ios-ipa:
     name: Build Unsigned iOS IPA
     needs: [dart-analyze, export-khmer-tts]
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -120,6 +120,8 @@ jobs:
 
       - name: Build Unsigned Release Runner.app via xcodebuild
         run: |
+          xcodebuild -version
+          set -o pipefail
           xcodebuild \
             -workspace ios/Runner.xcworkspace \
             -scheme Runner \
@@ -130,7 +132,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_STYLE=Manual
+            CODE_SIGN_STYLE=Manual 2>&1 | tee /tmp/xcodebuild.log || {
+              echo "=== XCODE ERRORS ==="
+              grep -n -C 2 "error:" /tmp/xcodebuild.log | tail -n 60 || true
+              exit 1
+            }
 
       - name: Package Runner.app into Sideloadly-ready IPA
         run: |
