@@ -182,7 +182,7 @@ class KhmerFemaleTtsService {
       }
 
       if (samples.length < 400) return false;
-      return HttpModelDownloader.writeMono16BitWav(
+      return await HttpModelDownloader.writeMono16BitWav(
         outputPath: outputWavPath,
         floatSamples: samples,
         sampleRate: tokenizer.sampleRate,
