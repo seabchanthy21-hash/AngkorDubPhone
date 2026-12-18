@@ -8,11 +8,20 @@
       "bundleIdentifier": "com.angkordub.angkorDubMobile",
       "developerName": "seabchanthy21",
       "subtitle": "Chinese -> Khmer AI Video Dubbing",
-      "localizedDescription": "បញ្ចូលសំឡេងវីដេអូ ចិន -> ខ្មែរ លើ iPhone 12 Pro (សំឡេង ពិសិដ្ឋ & ស្រីម៉ុម Online ឥតប្រើ API Key + Offline #06, ស្កេនមុខតួអង្គ និងរក្សាភ្លេង BGM 80%)។",
+      "localizedDescription": "បញ្ចូលសំឡេងវីដេអូ ចិន -> ខ្មែរ លើ iPhone 12 Pro (សំឡេង ពិសិដ្ឋ & ស្រីម៉ុម 4G/Wi-Fi ឥតប្រើ API Key + ស្កេនមុខតួអង្គ + រក្សាភ្លេង BGM 80%)។",
       "iconURL": "https://raw.githubusercontent.com/seabchanthy21-hash/AngkorDubPhone/main/assets/icon/app_icon.png",
       "tintColor": "8C52FF",
-      "downloadURL": "https://github.com/seabchanthy21-hash/AngkorDubPhone/releases/download/v1.2.0-b26/AngkorDub-unsigned.ipa",
+      "downloadURL": "https://github.com/seabchanthy21-hash/AngkorDubPhone/releases/download/v1.3.0-b27/AngkorDub-unsigned.ipa",
       "versions": [
+        {
+          "version": "1.3.0",
+          "buildVersion": "27",
+          "date": "2026-12-18",
+          "localizedDescription": "Build #27 (ed0b0aa) - ពិសិដ្ឋ & ស្រីម៉ុម (4G/Wi-Fi) + 80% BGM.",
+          "downloadURL": "https://github.com/seabchanthy21-hash/AngkorDubPhone/releases/download/v1.3.0-b27/AngkorDub-unsigned.ipa",
+          "size": 31632070,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.2.0",
           "buildVersion": "26",
