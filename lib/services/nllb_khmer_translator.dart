@@ -7,24 +7,9 @@ import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// ព័ត៌មានវឌ្ឍនភាពពេលទាញយក Model NLLB-200 តាម 4G/5G ឬ Wi-Fi
-class ModelDownloadProgress {
-  const ModelDownloadProgress({
-    required this.downloadedBytes,
-    required this.totalBytes,
-    required this.currentFileName,
-  });
+import 'http_model_downloader.dart';
 
-  final int downloadedBytes;
-  final int totalBytes;
-  final String currentFileName;
-
-  double get fraction =>
-      totalBytes > 0 ? (downloadedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
-
-  double get downloadedMb => downloadedBytes / (1024 * 1024);
-  double get totalMb => totalBytes / (1024 * 1024);
-}
+export 'http_model_downloader.dart' show ModelDownloadProgress;
 
 /// Tokenizer BPE របស់ NLLB-200 (`tokenizer.json`) សម្រាប់បកប្រែ ចិន (`zho_Hans`) ➔ ខ្មែរ (`khm_Khmr`)
 class NllbBpeTokenizer {
@@ -157,12 +142,6 @@ class NllbBpeTokenizer {
 }
 
 /// ព័ត៌មាន File ទាំង ៦ របស់ Model `boat1603/nllb-200-distilled-600M-mobile`
-class _NllbRemoteFile {
-  const _NllbRemoteFile(this.name, this.approxBytes);
-  final String name;
-  final int approxBytes;
-}
-
 /// ម៉ាស៊ីនបកប្រែ **ចិន (`zho_Hans`) ➔ ខ្មែរ (`khm_Khmr`) ដោយផ្ទាល់ ១ តង់** ១០០% Offline
 ///
 /// ប្រើ `boat1603/nllb-200-distilled-600M-mobile` (INT8 ONNX ប្រើ Memory-mapped `.bin`)
@@ -172,17 +151,47 @@ class NllbKhmerTranslator {
       'https://huggingface.co/boat1603/nllb-200-distilled-600M-mobile/resolve/main';
   static const int _numDecoderLayers = 12;
 
-  static const List<_NllbRemoteFile> _requiredFiles = <_NllbRemoteFile>[
-    _NllbRemoteFile('tokenizer.json', 17300000),
-    _NllbRemoteFile('encoder.onnx', 4600000),
-    _NllbRemoteFile('decoder.onnx', 10000000),
-    _NllbRemoteFile('encoder.bin', 155400000),
-    _NllbRemoteFile('decoder.bin', 208500000),
-    _NllbRemoteFile('shared.bin', 262300000),
+  static const List<RemoteModelFile> _requiredFiles = <RemoteModelFile>[
+    RemoteModelFile(
+      url: '$_repoBaseUrl/tokenizer.json',
+      fileName: 'tokenizer.json',
+      approxBytes: 17300000,
+      minValidBytes: 1024,
+    ),
+    RemoteModelFile(
+      url: '$_repoBaseUrl/encoder.onnx',
+      fileName: 'encoder.onnx',
+      approxBytes: 4600000,
+      minValidBytes: 1024,
+    ),
+    RemoteModelFile(
+      url: '$_repoBaseUrl/decoder.onnx',
+      fileName: 'decoder.onnx',
+      approxBytes: 10000000,
+      minValidBytes: 1024,
+    ),
+    RemoteModelFile(
+      url: '$_repoBaseUrl/encoder.bin',
+      fileName: 'encoder.bin',
+      approxBytes: 155400000,
+      minValidBytes: 1024,
+    ),
+    RemoteModelFile(
+      url: '$_repoBaseUrl/decoder.bin',
+      fileName: 'decoder.bin',
+      approxBytes: 208500000,
+      minValidBytes: 1024,
+    ),
+    RemoteModelFile(
+      url: '$_repoBaseUrl/shared.bin',
+      fileName: 'shared.bin',
+      approxBytes: 262300000,
+      minValidBytes: 1024,
+    ),
   ];
 
   static int get totalEstimatedBytes =>
-      _requiredFiles.fold<int>(0, (int sum, _NllbRemoteFile f) => sum + f.approxBytes);
+      _requiredFiles.fold<int>(0, (int sum, RemoteModelFile f) => sum + f.approxBytes);
 
   final OnnxRuntime _ort = OnnxRuntime();
   OrtSession? _encoderSession;
@@ -201,13 +210,12 @@ class NllbKhmerTranslator {
   /// ពិនិត្យថាតើ File ទាំង ៦ របស់ NLLB-200 មានក្នុងម៉ាស៊ីនពេញលេញហើយឬនៅ
   Future<bool> isModelDownloaded() async {
     final Directory dir = await _getModelDir();
-    for (final _NllbRemoteFile item in _requiredFiles) {
-      final File f = File(p.join(dir.path, item.name));
-      if (!await f.exists() || await f.length() < 1024) {
-        return false;
-      }
-    }
-    return true;
+    return HttpModelDownloader.areAllFilesReady(dir, _requiredFiles);
+  }
+
+  Future<int> getDownloadedBytes() async {
+    final Directory dir = await _getModelDir();
+    return HttpModelDownloader.totalDownloadedBytes(dir, _requiredFiles);
   }
 
   /// ទាញយក Model NLLB-200 (~628 MB) តាម Dart `HttpClient`
@@ -216,111 +224,11 @@ class NllbKhmerTranslator {
     void Function(ModelDownloadProgress progress)? onProgress,
   }) async {
     final Directory dir = await _getModelDir();
-    final HttpClient client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 30);
-
-    try {
-      int completedBytesBeforeCurrent = 0;
-
-      // គណនាទំហំ File ដែលមានស្រាប់ជាមុន
-      final Map<String, int> existingSizes = <String, int>{};
-      int totalTargetBytes = 0;
-      for (final _NllbRemoteFile item in _requiredFiles) {
-        final File f = File(p.join(dir.path, item.name));
-        if (await f.exists() && await f.length() > 1024) {
-          final int len = await f.length();
-          existingSizes[item.name] = len;
-          completedBytesBeforeCurrent += len;
-          totalTargetBytes += len;
-        } else {
-          totalTargetBytes += item.approxBytes;
-        }
-      }
-
-      if (existingSizes.length == _requiredFiles.length) {
-        onProgress?.call(
-          ModelDownloadProgress(
-            downloadedBytes: totalTargetBytes,
-            totalBytes: totalTargetBytes,
-            currentFileName: 'Ready',
-          ),
-        );
-        return;
-      }
-
-      for (final _NllbRemoteFile item in _requiredFiles) {
-        if (existingSizes.containsKey(item.name)) continue;
-
-        final File destFile = File(p.join(dir.path, item.name));
-        final File partFile = File('${destFile.path}.part');
-        if (await partFile.exists()) {
-          await partFile.delete();
-        }
-
-        final Uri url = Uri.parse('$_repoBaseUrl/${item.name}');
-        final HttpClientRequest request = await client.getUrl(url);
-        request.followRedirects = true;
-        final HttpClientResponse response = await request.close();
-
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          throw HttpException(
-            'HTTP ${response.statusCode} downloading ${item.name}',
-            uri: url,
-          );
-        }
-
-        final int contentLen = response.contentLength;
-        if (contentLen > 0) {
-          // កែតម្រូវទំហំសរុបឱ្យត្រូវតាម Content-Length ពិត
-          totalTargetBytes = totalTargetBytes - item.approxBytes + contentLen;
-        }
-
-        final IOSink sink = partFile.openWrite();
-        int fileReceived = 0;
-        DateTime lastEmit = DateTime.fromMillisecondsSinceEpoch(0);
-
-        try {
-          await for (final List<int> chunk in response) {
-            sink.add(chunk);
-            fileReceived += chunk.length;
-            final DateTime now = DateTime.now();
-            if (now.difference(lastEmit).inMilliseconds >= 180) {
-              lastEmit = now;
-              onProgress?.call(
-                ModelDownloadProgress(
-                  downloadedBytes: completedBytesBeforeCurrent + fileReceived,
-                  totalBytes: totalTargetBytes,
-                  currentFileName: item.name,
-                ),
-              );
-            }
-          }
-          await sink.flush();
-        } finally {
-          await sink.close();
-        }
-
-        if (contentLen > 0 && fileReceived != contentLen) {
-          await partFile.delete();
-          throw HttpException(
-            'Incomplete download for ${item.name} ($fileReceived/$contentLen bytes)',
-            uri: url,
-          );
-        }
-
-        await partFile.rename(destFile.path);
-        completedBytesBeforeCurrent += fileReceived;
-        onProgress?.call(
-          ModelDownloadProgress(
-            downloadedBytes: completedBytesBeforeCurrent,
-            totalBytes: totalTargetBytes,
-            currentFileName: item.name,
-          ),
-        );
-      }
-    } finally {
-      client.close(force: true);
-    }
+    await HttpModelDownloader.downloadMissingFiles(
+      targetDir: dir,
+      files: _requiredFiles,
+      onProgress: onProgress,
+    );
   }
 
   /// បើក ONNX Sessions សម្រាប់ Encoder/Decoder និងផ្ទុក Tokenizer

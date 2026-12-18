@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:angkor_dub_mobile/models/voice_profile.dart';
 import 'package:angkor_dub_mobile/services/auto_voice_detector.dart';
+import 'package:angkor_dub_mobile/services/face_gender_scanner.dart';
+import 'package:angkor_dub_mobile/services/khmer_female_tts_service.dart';
 import 'package:angkor_dub_mobile/services/nllb_khmer_translator.dart';
 
 Int16List _generateTonePcm({
@@ -23,45 +25,89 @@ Int16List _generateTonePcm({
 }
 
 void main() {
-  test('VoiceProfile presets expose 6 distinct Khmer character profiles', () {
-    expect(VoiceProfile.presets.length, 6);
+  test('VoiceProfile presets expose 2 distinct Male and Female profiles', () {
+    expect(VoiceProfile.presets.length, 2);
+    expect(VoiceProfile.male.id, 'male');
+    expect(VoiceProfile.female.id, 'female');
+    expect(VoiceProfile.male.engineType, VoiceEngineType.sherpaMmsMale);
+    expect(VoiceProfile.female.engineType, VoiceEngineType.khmerV2Female);
     for (final VoiceProfile profile in VoiceProfile.presets) {
       expect(profile.buildFfmpegFilter(), contains('asetrate='));
       expect(profile.buildFfmpegFilter(), contains('atempo='));
     }
   });
 
-  test('AutoVoiceDetector classifies elderly male, young female, and child voices', () {
+  test('AutoVoiceDetector classifies male vs female voices cleanly', () {
     final AutoVoiceDetector detector = AutoVoiceDetector();
-    final VoiceProfile fallback = VoiceProfile.presets[2];
+    final VoiceProfile fallback = VoiceProfile.male;
 
-    // Elderly male ~105 Hz
-    final VoiceProfile elderlyMale = detector.detectFromPcmSamples(
-      samples: _generateTonePcm(freqHz: 105.0),
+    final VoiceProfile maleLow = detector.detectFromPcmSamples(
+      samples: _generateTonePcm(freqHz: 115.0),
       fallbackProfile: fallback,
     );
-    expect(elderlyMale.id, 'elderly_male');
+    expect(maleLow.id, 'male');
 
-    // Teen/Young female ~215 Hz
-    final VoiceProfile youngFemale = detector.detectFromPcmSamples(
+    final VoiceProfile femaleHigh = detector.detectFromPcmSamples(
       samples: _generateTonePcm(freqHz: 215.0),
       fallbackProfile: fallback,
     );
-    expect(youngFemale.id, 'teen_female');
+    expect(femaleHigh.id, 'female');
+  });
 
-    // Child girl ~330 Hz
-    final VoiceProfile childGirl = detector.detectFromPcmSamples(
-      samples: _generateTonePcm(freqHz: 330.0),
-      fallbackProfile: fallback,
-    );
-    expect(childGirl.id, 'child_girl');
+  test('FaceGenderScanner decodes genderage logits and SCRFD face boxes', () {
+    final fem = FaceGenderScanner.decodeGenderLogits(2.4, -0.8);
+    expect(fem.gender, FaceGender.female);
+    expect(fem.confidence, greaterThan(0.9));
 
-    // Child boy ~270 Hz
-    final VoiceProfile childBoy = detector.detectFromPcmSamples(
-      samples: _generateTonePcm(freqHz: 270.0),
-      fallbackProfile: fallback,
+    final male = FaceGenderScanner.decodeGenderLogits(-1.1, 1.9);
+    expect(male.gender, FaceGender.male);
+    expect(male.confidence, greaterThan(0.9));
+
+    // Mock 1 stride level check (input 16x16 -> stride 8 grid 2x2 * 2 anchors = 8 slots)
+    final List<double> s8 = List<double>.filled(80 * 80 * 2, 0.0);
+    final List<double> b8 = List<double>.filled(80 * 80 * 2 * 4, 0.0);
+    s8[0] = 0.92;
+    b8[0] = -2.0; // cx - (-16) -> wait: cx=0, x1=0 - left*8 -> set left=-10? Set anchor at gx=10, gy=10 (idx= (10*80+10)*2 = 1620)
+    s8[0] = 0.0;
+    const int idx = (10 * 80 + 10) * 2;
+    s8[idx] = 0.92;
+    b8[idx * 4] = 4.0;
+    b8[idx * 4 + 1] = 4.0;
+    b8[idx * 4 + 2] = 4.0;
+    b8[idx * 4 + 3] = 4.0;
+
+    final List<DetectedFaceBox> boxes = FaceGenderScanner.decodeScrfdDetections(
+      scoresPerStride: <List<double>>[
+        s8,
+        List<double>.filled(40 * 40 * 2, 0.0),
+        List<double>.filled(20 * 20 * 2, 0.0),
+      ],
+      bboxesPerStride: <List<double>>[
+        b8,
+        List<double>.filled(40 * 40 * 2 * 4, 0.0),
+        List<double>.filled(20 * 20 * 2 * 4, 0.0),
+      ],
+      inputSize: 640,
+      detScale: 1.0,
+      origW: 640.0,
+      origH: 640.0,
     );
-    expect(childBoy.id, 'child_boy');
+    expect(boxes.length, 1);
+    expect(boxes.first.width, closeTo(64.0, 0.1));
+    expect(boxes.first.height, closeTo(64.0, 0.1));
+  });
+
+  test('KhmerV2MetaTokenizer interleaves blanks cleanly and skips unknown Latin', () {
+    final KhmerV2MetaTokenizer tok = KhmerV2MetaTokenizer.fromJsonMap(
+      <String, dynamic>{
+        'vocab': <String>['@', 'ក', 'ខ', 'គ'],
+        'blank': '@',
+        'add_blank': true,
+        'sample_rate': 22050,
+      },
+    );
+    expect(tok.encode('កគ'), <int>[0, 1, 0, 3, 0]);
+    expect(tok.encode('ABC'), isEmpty);
   });
 
   test('NllbBpeTokenizer encodes Chinese and decodes Khmer tokens cleanly', () {

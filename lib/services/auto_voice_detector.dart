@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../models/voice_profile.dart';
+import 'face_gender_scanner.dart';
 
 /// ឧបករណ៍វិភាគសំឡេងមនុស្ស ១០០% Offline (មិនប្រើ AI Model បន្ថែម មិនស៊ី RAM)
 ///
@@ -175,41 +176,49 @@ class AutoVoiceDetector {
     );
   }
 
-  /// ចាត់ថ្នាក់សំឡេងទៅជាតួអង្គខ្មែរទាំង ៦ ប្រភេទតាម Pitch (F0), Brightness (ZCR) និងល្បឿននិយាយ
+  /// ផ្គូផ្គងភេទប្រុស/ស្រីដោយបញ្ចូលគ្នារវាង **Scan មុខតួអង្គ** និង **សំឡេងដើម (Audio Pitch)**
+  ///
+  /// - ប្រសិនបើ Frame ឃើញមុខតែ ១ នាក់ច្បាស់ (`isUnambiguousDominant == true` និង `confidence >= 0.65`)
+  ///   ➔ ជឿតាម **មុខតួអង្គ** ជាអាទិភាព (ប្រុស ➔ តួអង្គប្រុស, ស្រី ➔ តួអង្គស្រី)
+  /// - ប្រសិនបើឃើញមុខ ២+ នាក់ ឬ គ្មានមុខ (Voiceover) ➔ ជឿតាម **សំឡេងដើម (Audio F0)** វិញ
+  Future<VoiceProfile> detectWithAudioAndFace({
+    required String wavPath,
+    required int startMs,
+    required int endMs,
+    FaceScanResult? faceScan,
+    required VoiceProfile fallbackProfile,
+  }) async {
+    final VoiceProfile audioPick = await detectFromWavSegment(
+      wavPath: wavPath,
+      startMs: startMs,
+      endMs: endMs,
+      fallbackProfile: fallbackProfile,
+    );
+
+    if (faceScan != null &&
+        faceScan.isUnambiguousDominant &&
+        faceScan.dominantGender != null &&
+        faceScan.confidence >= 0.65) {
+      return faceScan.dominantGender == FaceGender.female
+          ? VoiceProfile.female
+          : VoiceProfile.male;
+    }
+
+    return audioPick;
+  }
+
+  /// ចាត់ថ្នាក់សំឡេងទៅជា **តួអង្គប្រុស** ឬ **តួអង្គស្រី** តាម Pitch (F0) និង Brightness (ZCR)
   VoiceProfile _classifyByAcoustics({
     required double medianF0,
     required double medianZcr,
     required double speechDensity,
   }) {
-    // VoiceProfile.presets index:
-    // 0: Child Boy, 1: Child Girl, 2: Teen/Young Male,
-    // 3: Teen/Young Female, 4: Elderly Male, 5: Elderly Female
-
-    // ១. សំឡេងក្មេង (> 252 Hz)
-    if (medianF0 >= 252.0) {
-      // ក្មេងស្រីជាទូទៅ Pitch ខ្ពស់ជាង (~292 Hz+) ឬសំឡេងស្រួចភ្លឺជាង
-      if (medianF0 >= 292.0 || (medianF0 >= 270.0 && medianZcr >= 0.14)) {
-        return VoiceProfile.presets[1]; // Child Girl (ក្មេងស្រី)
-      }
-      return VoiceProfile.presets[0]; // Child Boy (ក្មេងប្រុស)
+    // តួអង្គស្រី៖ Pitch >= 166 Hz ឬ ចន្លោះ 155-166Hz ដែលសំឡេងភ្លឺស្រទន់ (ZCR >= 0.10)
+    if (medianF0 >= 166.0 || (medianF0 >= 155.0 && medianZcr >= 0.10)) {
+      return VoiceProfile.female;
     }
 
-    // ២. សំឡេងស្រីពេញវ័យ ឬមនុស្សចាស់ស្រី (165 Hz - 252 Hz)
-    if (medianF0 >= 165.0) {
-      // មនុស្សចាស់ស្រី៖ Pitch ទាបជាង (165-192Hz) និងសំឡេងទន់/យឺតជាង (ZCR ទាប ឬ speechDensity ទាប)
-      if (medianF0 < 188.0 && (medianZcr < 0.095 || speechDensity < 0.62)) {
-        return VoiceProfile.presets[5]; // Elderly Female (មនុស្សចាស់ស្រី)
-      }
-      return VoiceProfile.presets[3]; // Teen / Young Female (ជំទង់ស្រី)
-    }
-
-    // ៣. សំឡេងប្រុសពេញវ័យ ឬមនុស្សចាស់ប្រុស (< 165 Hz)
-    // មនុស្សចាស់ប្រុស៖ Pitch ធ្ងន់ទាប (< 118 Hz) ឬ (118-132 Hz ជាមួយសំឡេងទន់/យឺត)
-    if (medianF0 < 118.0 ||
-        (medianF0 < 132.0 && (medianZcr < 0.075 || speechDensity < 0.62))) {
-      return VoiceProfile.presets[4]; // Elderly Male (មនុស្សចាស់ប្រុស)
-    }
-
-    return VoiceProfile.presets[2]; // Teen / Young Male (ជំទង់ប្រុស)
+    // តួអង្គប្រុស៖ Pitch < 166 Hz
+    return VoiceProfile.male;
   }
 }

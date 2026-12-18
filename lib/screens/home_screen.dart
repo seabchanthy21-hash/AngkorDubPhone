@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -10,6 +11,7 @@ import 'package:video_player/video_player.dart';
 
 import '../models/dubbing_models.dart';
 import '../models/voice_profile.dart';
+import '../services/app_update_service.dart';
 import '../services/offline_pipeline_service.dart';
 
 /// អេក្រង់មេរបស់ AngkorDub Mobile (Dark Mode UI)
@@ -52,10 +54,16 @@ class _HomeScreenState extends State<HomeScreen> {
   VideoProbeInfo? _selectedVideoInfo;
   bool _isProbingVideo = false;
 
-  // ការកំណត់បញ្ចូលសំឡេង (Auto Voice ON ជាលំនាំដើម; Fallback = ជំទង់ប្រុស; កាត់សំឡេងចិនចេញ = បើក)
+  // ការកំណត់បញ្ចូលសំឡេង (Auto Scan Face+Voice ON ជាលំនាំដើម; Fallback = តួអង្គប្រុស; កាត់សំឡេងចិន = បើក)
   bool _autoDetectVoice = true;
-  VoiceProfile _selectedVoice = VoiceProfile.presets[2];
+  bool _enableFaceScan = true;
+  VoiceProfile _selectedVoice = VoiceProfile.male;
   bool _removeOriginalVocals = true;
+
+  // ស្ថានភាពទំហំ Model និងពិនិត្យ Update Version ក្នុងផ្ទាំង Settings
+  double _downloadedModelsMb = 0.0;
+  bool _isCheckingUpdate = false;
+  AppUpdateInfo? _updateInfo;
 
   // ស្ថានភាពដំណើរការបច្ចុប្បន្ន
   bool _isProcessing = false;
@@ -106,19 +114,23 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
 
-      final String ttsLabel = status.sherpaKhmerTtsReady
-          ? 'Neural Khmer TTS (Sherpa-ONNX)'
-          : status.systemKhmerTtsReady
-              ? 'System Khmer TTS (km-KH)'
-              : 'No Khmer TTS found';
+      final double modelsMb = await _pipeline.getDownloadedModelsSizeMb();
+      final String ttsLabel = status.femaleTtsReady && status.sherpaKhmerTtsReady
+          ? 'Male + Female Khmer AI'
+          : status.sherpaKhmerTtsReady
+              ? 'Male MMS-TTS Ready'
+              : status.systemKhmerTtsReady
+                  ? 'System Khmer TTS (km-KH)'
+                  : 'Tap Setup Packs';
 
-      final String mtLabel = status.nllbTranslationReady
-          ? 'Direct zh→km NLLB-200 ready'
-          : 'Tap Setup Packs to download NLLB-200';
+      final String mtLabel = status.translationPacksReady
+          ? 'All AI Packs Ready'
+          : 'Tap Setup Packs to download';
 
       if (!mounted) return;
       setState(() {
         _modelsStatus = status;
+        _downloadedModelsMb = modelsMb;
         _modelDownloadProgress = null;
         _modelStatusMessage = status.khmerTtsAvailable
             ? '$mtLabel • $ttsLabel'
@@ -227,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen> {
         voiceProfile: _selectedVoice,
         removeOriginalVocals: _removeOriginalVocals,
         autoDetectVoice: _autoDetectVoice,
+        enableFaceScan: _enableFaceScan,
         onProgress: (PipelineProgress p) {
           if (!mounted) return;
           setState(() {
@@ -422,10 +435,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        // ស្លាកស្ថានភាព Offline ខាងស្ដាំ AppBar (ចុចដើម្បីពិនិត្យ/ទាញយក Model ម្ដងទៀត)
+        // ស្លាកស្ថានភាព Offline និងប៊ូតុង Setting (Only Icon) ខាងស្ដាំ AppBar
         actions: <Widget>[
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 4),
             child: InkWell(
               onTap: _isCheckingModels ? null : _initOfflineModelsOnLaunch,
               borderRadius: BorderRadius.circular(20),
@@ -471,6 +484,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          IconButton(
+            tooltip: 'Settings',
+            onPressed: _openSettingsSheet,
+            icon: const Icon(
+              Icons.settings_rounded,
+              color: Colors.white70,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: SafeArea(
@@ -789,7 +812,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? null
                     : (bool val) => setState(() => _autoDetectVoice = val),
                 title: const Text(
-                  'Auto Match Voice (ចាប់សំឡេងស្វ័យប្រវត្តិ)',
+                  'Auto Match (Scan មុខ + សំឡេង)',
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -798,7 +821,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 subtitle: Text(
                   _autoDetectVoice
-                      ? 'ក្មេងនិយាយ ➔ សំឡេងក្មេង • ចាស់និយាយ ➔ សំឡេងចាស់'
+                      ? (_enableFaceScan
+                          ? 'Scan មុខប្រុស/ស្រី + សំឡេងដើមឱ្យត្រូវតាមសាច់រឿង'
+                          : 'វិភាគសំឡេងដើម (Audio Pitch) ប្រុស ឬ ស្រី ស្វ័យប្រវត្តិ')
                       : 'ប្រើសំឡេងតែ ១ ប្រភេទខាងក្រោមសម្រាប់វីដេអូទាំងមូល',
                   style: const TextStyle(fontSize: 11.5, color: _textSecondary),
                 ),
@@ -1351,6 +1376,390 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// បើកផ្ទាំង Settings (Update Version, Face Scan, Offline AI Packs, Clear Cache)
+  Future<void> _openSettingsSheet() async {
+    final double currentMb = await _pipeline.getDownloadedModelsSizeMb();
+    if (mounted) {
+      setState(() => _downloadedModelsMb = currentMb);
+    }
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: _cardDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (BuildContext sheetContext) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setSheetState) {
+            final OfflineModelsStatus? status = _modelsStatus;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: _borderDark,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: <Widget>[
+                          const Row(
+                            children: <Widget>[
+                              Icon(Icons.settings_rounded, color: _purple),
+                              SizedBox(width: 8),
+                              Text(
+                                'Settings (ការកំណត់)',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _purple.withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'v${AppUpdateService.currentVersion}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: _purple,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
+                      // ផ្នែក ១៖ ពិនិត្យ Update Version
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: _bgDark,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: _borderDark),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Text(
+                              'App Version & Update',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _updateInfo?.summaryMessage ??
+                                  'Installed: v${AppUpdateService.currentVersion} • Tap below to check GitHub for newer .ipa builds.',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: _textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: _isCheckingUpdate
+                                        ? null
+                                        : () async {
+                                            setSheetState(
+                                              () => _isCheckingUpdate = true,
+                                            );
+                                            final AppUpdateInfo info =
+                                                await AppUpdateService()
+                                                    .checkForUpdate();
+                                            if (!mounted) return;
+                                            setState(() {
+                                              _updateInfo = info;
+                                              _isCheckingUpdate = false;
+                                            });
+                                            setSheetState(() {});
+                                          },
+                                    icon: _isCheckingUpdate
+                                        ? const SizedBox(
+                                            width: 15,
+                                            height: 15,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.system_update_rounded,
+                                            size: 18,
+                                          ),
+                                    label: Text(
+                                      _isCheckingUpdate
+                                          ? 'Checking...'
+                                          : 'Check Update',
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor:
+                                          _purple.withOpacity(0.22),
+                                      foregroundColor: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                                if (_updateInfo != null) ...<Widget>[
+                                  const SizedBox(width: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                        ClipboardData(
+                                          text: _updateInfo!.downloadPageUrl,
+                                        ),
+                                      );
+                                      if (!ctx.mounted) return;
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Copied GitHub download link!',
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.copy_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Copy Link'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: _green,
+                                      side: const BorderSide(color: _green),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // ផ្នែក ២៖ ការកំណត់ Face Scan & Audio
+                      Container(
+                        decoration: BoxDecoration(
+                          color: _bgDark,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: _borderDark),
+                        ),
+                        child: Column(
+                          children: <Widget>[
+                            SwitchListTile(
+                              activeColor: _green,
+                              value: _enableFaceScan,
+                              onChanged: _isProcessing
+                                  ? null
+                                  : (bool v) {
+                                      setState(() => _enableFaceScan = v);
+                                      setSheetState(() {});
+                                    },
+                              title: const Text(
+                                'Scan មុខតួអង្គ (Face + Gender AI)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                'ពិនិត្យមុខក្នុងវីដេអូផ្សំជាមួយសំឡេងដើមដើម្បីចាប់ភេទប្រុស/ស្រី',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: _textSecondary,
+                                ),
+                              ),
+                            ),
+                            const Divider(height: 1, color: _borderDark),
+                            SwitchListTile(
+                              activeColor: _green,
+                              value: _removeOriginalVocals,
+                              onChanged: _isProcessing
+                                  ? null
+                                  : (bool v) {
+                                      setState(() => _removeOriginalVocals = v);
+                                      setSheetState(() {});
+                                    },
+                              title: const Text(
+                                'Remove Original Chinese Vocals',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // ផ្នែក ៣៖ ស្ថានភាព Offline AI Packs & Storage
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: _bgDark,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: _borderDark),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: <Widget>[
+                                const Text(
+                                  'Offline AI Models',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                Text(
+                                  '${_downloadedModelsMb.toStringAsFixed(0)} MB cached',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: _textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            _buildModelStatusRow(
+                              'NLLB-200 Direct (zh→km)',
+                              status?.nllbTranslationReady ?? false,
+                            ),
+                            _buildModelStatusRow(
+                              'Female Voice (khmer_tts_ls100)',
+                              status?.femaleTtsReady ?? false,
+                            ),
+                            _buildModelStatusRow(
+                              'Male Voice (MMS-TTS Sherpa)',
+                              status?.sherpaKhmerTtsReady ?? false,
+                            ),
+                            _buildModelStatusRow(
+                              'Face & Gender AI (det_10g + genderage)',
+                              status?.faceGenderReady ?? false,
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _isCheckingModels
+                                        ? null
+                                        : () {
+                                            Navigator.of(sheetContext).pop();
+                                            _initOfflineModelsOnLaunch();
+                                          },
+                                    icon: const Icon(
+                                      Icons.download_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Sync Packs'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: _purple,
+                                      side: const BorderSide(color: _purple),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _isProcessing
+                                        ? null
+                                        : () async {
+                                            final int cleaned =
+                                                await _pipeline
+                                                    .clearTemporaryCache();
+                                            if (!ctx.mounted) return;
+                                            ScaffoldMessenger.of(ctx)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Cleared $cleaned temp job folder(s).',
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                    icon: const Icon(
+                                      Icons.cleaning_services_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Clear Cache'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.white70,
+                                      side: const BorderSide(
+                                        color: _borderDark,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildModelStatusRow(String label, bool ready) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            ready ? Icons.check_circle_rounded : Icons.pending_rounded,
+            size: 15,
+            color: ready ? _green : Colors.amberAccent,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+            ),
+          ),
+        ],
       ),
     );
   }

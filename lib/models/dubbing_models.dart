@@ -129,29 +129,39 @@ class PipelineProgress {
   final SubtitleEntry? latestSubtitle;
 }
 
-/// ស្ថានភាព Model Offline ក្នុងទូរស័ព្ទ (NLLB-200 ចិន->ខ្មែរ + Sherpa-ONNX / System TTS)
+/// ស្ថានភាព Model Offline ក្នុងទូរស័ព្ទ (NLLB-200 + Female TTS v2 + Face/Gender + Sherpa-ONNX)
 @immutable
 class OfflineModelsStatus {
   const OfflineModelsStatus({
     required this.nllbTranslationReady,
+    required this.femaleTtsReady,
+    required this.faceGenderReady,
     required this.sherpaKhmerTtsReady,
     required this.systemKhmerTtsReady,
   });
 
-  /// ត្រឡប់ true បើ Model បកប្រែចិន ➔ ខ្មែរ ដោយផ្ទាល់ (`NLLB-200 Mobile`) មានលើម៉ាស៊ីន
+  /// ត្រឡប់ true បើ Model បកប្រែចិន ➔ ខ្មែរ (`NLLB-200 Mobile`) មានលើម៉ាស៊ីន
   final bool nllbTranslationReady;
 
-  /// ត្រឡប់ true បើមាន Model ONNX ខ្មែរ (`model.onnx` + `tokens.txt`) សម្រាប់ iPhone/Android
+  /// ត្រឡប់ true បើ Model សំឡេងស្រី `khmer_tts_ls100.onnx` មានលើម៉ាស៊ីន
+  final bool femaleTtsReady;
+
+  /// ត្រឡប់ true បើ Model Scan មុខ/ភេទ (`det_10g.onnx` + `genderage.onnx`) មានលើម៉ាស៊ីន
+  final bool faceGenderReady;
+
+  /// ត្រឡប់ true បើមាន Model ONNX ប្រុស (`mms-tts` `model.onnx` + `tokens.txt`)
   final bool sherpaKhmerTtsReady;
 
-  /// ត្រឡប់ true បើប្រព័ន្ធទូរស័ព្ទមាន Google/System TTS `km-KH` (ជាទូទៅលើ Android)
+  /// ត្រឡប់ true បើប្រព័ន្ធទូរស័ព្ទមាន Google/System TTS `km-KH` (Android)
   final bool systemKhmerTtsReady;
 
-  /// ត្រឡប់ true លុះត្រាតែ Model បកប្រែ ចិន ➔ ខ្មែរ ដោយផ្ទាល់រួចរាល់
-  bool get translationPacksReady => nllbTranslationReady;
+  /// ត្រឡប់ true លុះត្រាតែ Model ដែលត្រូវទាញយកតាម 4G/Wi-Fi ទាំងអស់រួចរាល់
+  bool get translationPacksReady =>
+      nllbTranslationReady && femaleTtsReady && faceGenderReady;
 
-  /// ត្រឡប់ true បើមានម៉ាស៊ីនអានសំឡេងខ្មែរ Offline យ៉ាងតិចមួយ (Sherpa-ONNX ឬ System TTS)
-  bool get khmerTtsAvailable => sherpaKhmerTtsReady || systemKhmerTtsReady;
+  /// ត្រឡប់ true បើមានម៉ាស៊ីនអានសំឡេងខ្មែរ Offline យ៉ាងតិចមួយ
+  bool get khmerTtsAvailable =>
+      femaleTtsReady || sherpaKhmerTtsReady || systemKhmerTtsReady;
 }
 
 /// លទ្ធផលចុងក្រោយបន្ទាប់ពីបញ្ចូលសំឡេងវីដេអូរួចរាល់
