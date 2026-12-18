@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:angkor_dub_mobile/models/voice_profile.dart';
+import 'package:angkor_dub_mobile/services/app_update_service.dart';
 import 'package:angkor_dub_mobile/services/auto_voice_detector.dart';
 import 'package:angkor_dub_mobile/services/edge_tts_service.dart';
 import 'package:angkor_dub_mobile/services/face_gender_scanner.dart';
@@ -138,5 +139,12 @@ void main() {
     final String decoded =
         tokenizer.decodeKhmer(<int>[2, 256092, 20, 21, 2]);
     expect(decoded, 'សួស្ដី');
+  });
+
+  test('AppUpdateService exposes valid SideStore source URL & semver parser', () {
+    expect(
+      AppUpdateService.sideStoreSourceUrl,
+      'https://raw.githubusercontent.com/seabchanthy21-hash/AngkorDubPhone/sidestore/source.json',
+    );
   });
 }

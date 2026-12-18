@@ -1,0 +1,44 @@
+name: Shorebird iOS OTA Patch (Fast Dart Update)
+
+# រត់ដោយដៃពី GitHub Actions ពេលកែតែកូដ Dart (lib/*.dart) ដើម្បី Update ចូល iPhone ដោយមិនបាច់ដំឡើង .ipa ថ្មី
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Release version in Shorebird Console (e.g. latest or 1.2.0+25)"
+        required: false
+        default: "latest"
+
+jobs:
+  patch-ios:
+    name: Push Shorebird iOS Dart Patch
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Shorebird Config & Token
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ ! -f "shorebird.yaml" ] || grep -q "YOUR_SHOREBIRD_APP_ID" shorebird.yaml; then
+            echo "ERROR: Please run 'shorebird init' or set your real app_id in shorebird.yaml first."
+            exit 1
+          fi
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo "ERROR: Please add SHOREBIRD_TOKEN to GitHub Repository Secrets."
+            exit 1
+          fi
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: false
+
+      - name: Push iOS OTA Patch
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          TARGET="${{ github.event.inputs.release_version || 'latest' }}"
+          shorebird patch ios --release-version="$TARGET" --no-confirm

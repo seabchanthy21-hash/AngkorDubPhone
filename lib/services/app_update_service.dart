@@ -22,6 +22,8 @@ class AppUpdateInfo {
 class AppUpdateService {
   static const String currentVersion = '1.2.0';
   static const String repoSlug = 'seabchanthy21-hash/AngkorDubPhone';
+  static const String sideStoreSourceUrl =
+      'https://raw.githubusercontent.com/$repoSlug/sidestore/source.json';
 
   Future<AppUpdateInfo> checkForUpdate() async {
     final HttpClient client = HttpClient()
@@ -100,10 +102,12 @@ class AppUpdateService {
   }
 
   static bool _isNewerVersion(String remote, String local) {
+    final String cleanRemote = remote.split(RegExp(r'[-+]')).first;
+    final String cleanLocal = local.split(RegExp(r'[-+]')).first;
     final List<int> r =
-        remote.split('.').map((String s) => int.tryParse(s) ?? 0).toList();
+        cleanRemote.split('.').map((String s) => int.tryParse(s) ?? 0).toList();
     final List<int> l =
-        local.split('.').map((String s) => int.tryParse(s) ?? 0).toList();
+        cleanLocal.split('.').map((String s) => int.tryParse(s) ?? 0).toList();
     final int len = r.length > l.length ? r.length : l.length;
     for (int i = 0; i < len; i++) {
       final int rv = i < r.length ? r[i] : 0;

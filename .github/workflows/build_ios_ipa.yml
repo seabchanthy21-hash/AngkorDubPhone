@@ -1,10 +1,13 @@
-name: Build AngkorDub iOS IPA (Unsigned for Sideloadly)
+name: Build AngkorDub iOS IPA (SideStore & Shorebird)
 
 # ដំណើរការស្វ័យប្រវត្តិពេល Push ទៅ Branch main ឬចុច Run workflow ដោយដៃលើ GitHub
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: ios-ipa-${{ github.ref }}
@@ -128,11 +131,36 @@ jobs:
           pod install --repo-update
           cd ..
 
+      - name: Check Shorebird Readiness
+        id: shorebird
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ -f "shorebird.yaml" ] && [ -n "$SHOREBIRD_TOKEN" ] && ! grep -q "YOUR_SHOREBIRD_APP_ID" shorebird.yaml; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Shorebird (if configured)
+        if: steps.shorebird.outputs.enabled == 'true'
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: false
+
       - name: Configure iOS Project & Dependencies (No Signing)
         run: |
-          flutter build ios --config-only --release --no-codesign
+          flutter build ios --config-only --release --no-codesign --build-number="${{ github.run_number }}"
+
+      - name: Build Unsigned Release via Shorebird (if configured)
+        if: steps.shorebird.outputs.enabled == 'true'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          shorebird release ios --no-codesign -- --build-number="${{ github.run_number }}"
 
       - name: Build Unsigned Release Runner.app via xcodebuild
+        if: steps.shorebird.outputs.enabled != 'true'
         run: |
           xcodebuild -version
           set -o pipefail
@@ -143,6 +171,8 @@ jobs:
             -destination "generic/platform=iOS" \
             -derivedDataPath build/ios/derived \
             build \
+            FLUTTER_BUILD_NUMBER="${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -199,9 +229,121 @@ jobs:
           cd build/ipa
           zip -qr AngkorDub-unsigned.ipa Payload
 
+          INFO_PLIST="Payload/Runner.app/Info.plist"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST")"
+          SHORT_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO_PLIST")"
+          BUILD_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$INFO_PLIST")"
+          IPA_BYTES="$(stat -f%z AngkorDub-unsigned.ipa)"
+          echo "APP_BUNDLE_ID=$BUNDLE_ID" >> "$GITHUB_ENV"
+          echo "APP_SHORT_VER=$SHORT_VER" >> "$GITHUB_ENV"
+          echo "APP_BUILD_VER=$BUILD_VER" >> "$GITHUB_ENV"
+          echo "IPA_BYTES=$IPA_BYTES" >> "$GITHUB_ENV"
+          echo "IPA metadata: bundle=$BUNDLE_ID version=$SHORT_VER build=$BUILD_VER size=$IPA_BYTES"
+
       - name: Upload AngkorDub-unsigned.ipa
         uses: actions/upload-artifact@v4
         with:
           name: AngkorDub-iPhone12Pro-IPA
           path: build/ipa/AngkorDub-unsigned.ipa
           retention-days: 14
+
+      - name: Publish GitHub Release for SideStore & Direct Update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${APP_SHORT_VER}-b${APP_BUILD_VER}"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/ipa/AngkorDub-unsigned.ipa --clobber
+          else
+            gh release create "$TAG" build/ipa/AngkorDub-unsigned.ipa \
+              --title "AngkorDub Mobile v${APP_SHORT_VER} (Build ${APP_BUILD_VER})" \
+              --notes "Unsigned iOS build (${GITHUB_SHA::7}) ready for SideStore & Sideloadly." \
+              --latest
+          fi
+
+      - name: Update SideStore Source JSON (sidestore branch)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="${{ github.repository }}"
+          AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git"
+          WORK_DIR="/tmp/sidestore_branch"
+          rm -rf "$WORK_DIR"
+          git clone --depth 1 --branch sidestore "$AUTH_URL" "$WORK_DIR" 2>/dev/null || {
+            mkdir -p "$WORK_DIR"
+            cd "$WORK_DIR"
+            git init
+            git checkout -b sidestore
+            git remote add origin "$AUTH_URL"
+          }
+          cd "$WORK_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          python3 - << 'PY'
+          import datetime, json, os
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["RELEASE_TAG"]
+          bundle_id = os.environ["APP_BUNDLE_ID"]
+          short_ver = os.environ["APP_SHORT_VER"]
+          build_ver = os.environ["APP_BUILD_VER"]
+          ipa_size = int(os.environ["IPA_BYTES"])
+          sha = os.environ["GITHUB_SHA"][:7]
+          dl_url = f"https://github.com/{repo}/releases/download/{tag}/AngkorDub-unsigned.ipa"
+          source_url = f"https://raw.githubusercontent.com/{repo}/sidestore/source.json"
+          icon_url = f"https://raw.githubusercontent.com/{repo}/main/assets/icon/app_icon.png"
+
+          prev_versions = []
+          if os.path.exists("source.json"):
+              try:
+                  with open("source.json", "r", encoding="utf-8") as f:
+                      old = json.load(f)
+                  prev_versions = old.get("apps", [{}])[0].get("versions", [])
+              except Exception:
+                  prev_versions = []
+
+          new_entry = {
+              "version": short_ver,
+              "buildVersion": str(build_ver),
+              "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
+              "localizedDescription": f"Build #{build_ver} ({sha}) - Edge-TTS ពិសិដ្ឋ/ស្រីម៉ុម + Offline #06 + 80% BGM.",
+              "downloadURL": dl_url,
+              "size": ipa_size,
+              "minOSVersion": "16.0",
+          }
+          filtered = [
+              v for v in prev_versions
+              if not (v.get("version") == short_ver and str(v.get("buildVersion")) == str(build_ver))
+          ]
+          versions = [new_entry] + filtered[:5]
+
+          source = {
+              "name": "AngkorDub Mobile",
+              "identifier": "com.angkordub.source",
+              "sourceURL": source_url,
+              "apps": [
+                  {
+                      "name": "AngkorDub Mobile",
+                      "bundleIdentifier": bundle_id,
+                      "developerName": "seabchanthy21",
+                      "subtitle": "Chinese -> Khmer AI Video Dubbing",
+                      "localizedDescription": "បញ្ចូលសំឡេងវីដេអូ ចិន -> ខ្មែរ លើ iPhone 12 Pro (សំឡេង ពិសិដ្ឋ & ស្រីម៉ុម Online ឥតប្រើ API Key + Offline #06, ស្កេនមុខតួអង្គ និងរក្សាភ្លេង BGM 80%)។",
+                      "iconURL": icon_url,
+                      "tintColor": "8C52FF",
+                      "downloadURL": dl_url,
+                      "versions": versions,
+                  }
+              ],
+              "news": [],
+          }
+
+          with open("source.json", "w", encoding="utf-8") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+
+          git add source.json
+          git commit -m "Update SideStore source.json to $RELEASE_TAG" || echo "No changes"
+          git push -u origin sidestore

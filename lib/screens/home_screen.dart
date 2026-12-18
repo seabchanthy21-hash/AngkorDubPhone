@@ -1567,6 +1567,36 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ],
                               ],
                             ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  await Clipboard.setData(
+                                    const ClipboardData(
+                                      text: AppUpdateService.sideStoreSourceUrl,
+                                    ),
+                                  );
+                                  if (!ctx.mounted) return;
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Copied SideStore Source URL! Paste in SideStore ➔ Sources ➔ +',
+                                      ),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.add_to_home_screen_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Copy SideStore Source URL'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _purple,
+                                  side: const BorderSide(color: _purple),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
