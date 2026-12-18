@@ -138,6 +138,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_STYLE=Manual \
+            GCC_SYMBOLS_PRIVATE_EXTERN=NO \
             DEAD_CODE_STRIPPING=NO \
             STRIP_INSTALLED_PRODUCT=NO \
             STRIP_STYLE=non-global \
@@ -172,6 +173,8 @@ jobs:
           echo "$ALL_EXPORTS" | grep -E "(_request$|_SherpaOnnxCreateOfflineTts$)" || true
           echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_request$" || {
             echo "ERROR: Whisper FFI symbol '_request' is NOT exported!"
+            echo "=== Checking non-exported symbols in Runner ==="
+            nm "$RUNNER_BIN" 2>/dev/null | grep "request" | head -n 20 || true
             exit 1
           }
           echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_SherpaOnnxCreateOfflineTts$" || {

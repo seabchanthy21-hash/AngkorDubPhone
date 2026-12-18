@@ -47,6 +47,7 @@ post_install do |installer|
       # ដក Architecture i386 ចេញលើ Simulator ដើម្បីកុំឱ្យប៉ះទង្គិចជាមួយ C++ AI Frameworks
       config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386'
       # ការពារកុំឱ្យ Xcode Release លុប C/C++ FFI symbols (request របស់ Whisper & SherpaOnnx)
+      config.build_settings['GCC_SYMBOLS_PRIVATE_EXTERN'] = 'NO'
       config.build_settings['DEAD_CODE_STRIPPING'] = 'NO'
       config.build_settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
       config.build_settings['STRIP_STYLE'] = 'non-global'
@@ -58,6 +59,7 @@ post_install do |installer|
   installer.aggregate_targets.each do |aggregate_target|
     aggregate_target.xcconfigs.each do |config_name, config_file|
       xcconfig_path = aggregate_target.xcconfig_path(config_name)
+      config_file.attributes['GCC_SYMBOLS_PRIVATE_EXTERN'] = 'NO'
       config_file.attributes['DEAD_CODE_STRIPPING'] = 'NO'
       config_file.attributes['STRIP_INSTALLED_PRODUCT'] = 'NO'
       config_file.attributes['STRIP_STYLE'] = 'non-global'
