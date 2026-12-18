@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:angkor_dub_mobile/models/voice_profile.dart';
 import 'package:angkor_dub_mobile/services/auto_voice_detector.dart';
+import 'package:angkor_dub_mobile/services/edge_tts_service.dart';
 import 'package:angkor_dub_mobile/services/face_gender_scanner.dart';
-import 'package:angkor_dub_mobile/services/khmer_female_tts_service.dart';
 import 'package:angkor_dub_mobile/services/nllb_khmer_translator.dart';
 
 Int16List _generateTonePcm({
@@ -25,12 +25,12 @@ Int16List _generateTonePcm({
 }
 
 void main() {
-  test('VoiceProfile presets expose 2 distinct Male and Female profiles', () {
+  test('VoiceProfile presets map to Piseth/Sreymom Edge-TTS and Male #06 fallback DSP', () {
     expect(VoiceProfile.presets.length, 2);
     expect(VoiceProfile.male.id, 'male');
     expect(VoiceProfile.female.id, 'female');
-    expect(VoiceProfile.male.engineType, VoiceEngineType.sherpaMmsMale);
-    expect(VoiceProfile.female.engineType, VoiceEngineType.khmerV2Female);
+    expect(VoiceProfile.male.edgeVoiceName, EdgeTtsService.maleVoice);
+    expect(VoiceProfile.female.edgeVoiceName, EdgeTtsService.femaleVoice);
     for (final VoiceProfile profile in VoiceProfile.presets) {
       expect(profile.buildFfmpegFilter(), contains('asetrate='));
       expect(profile.buildFfmpegFilter(), contains('atempo='));
@@ -97,17 +97,14 @@ void main() {
     expect(boxes.first.height, closeTo(64.0, 0.1));
   });
 
-  test('KhmerV2MetaTokenizer interleaves blanks cleanly and skips unknown Latin', () {
-    final KhmerV2MetaTokenizer tok = KhmerV2MetaTokenizer.fromJsonMap(
-      <String, dynamic>{
-        'vocab': <String>['@', 'ក', 'ខ', 'គ'],
-        'blank': '@',
-        'add_blank': true,
-        'sample_rate': 22050,
-      },
+  test('EdgeDrmV2 generates Sec-MS-GEC v2 matching verified golden vector', () {
+    final String token = EdgeDrmV2.generateSecMsGec(
+      unixTimestampSeconds: 1700000000.0,
     );
-    expect(tok.encode('កគ'), <int>[0, 1, 0, 3, 0]);
-    expect(tok.encode('ABC'), isEmpty);
+    expect(
+      token,
+      '2CD23A2CA0B2595A-F3C846C370E05F9CC83ACC5F995C5F5D87A4D0F14CE8936A0F902E64099E38A2',
+    );
   });
 
   test('NllbBpeTokenizer encodes Chinese and decodes Khmer tokens cleanly', () {

@@ -54,9 +54,11 @@ class _HomeScreenState extends State<HomeScreen> {
   VideoProbeInfo? _selectedVideoInfo;
   bool _isProbingVideo = false;
 
-  // ការកំណត់បញ្ចូលសំឡេង (Auto Scan Face+Voice ON ជាលំនាំដើម; Fallback = តួអង្គប្រុស; កាត់សំឡេងចិន = បើក)
+  // ការកំណត់បញ្ចូលសំឡេង (Online Piseth/Sreymom + Auto Scan Face+Voice + Fallback ប្រុស #06 + រក្សាភ្លេង 80%)
   bool _autoDetectVoice = true;
   bool _enableFaceScan = true;
+  bool _useOnlineEdgeTts = true;
+  int _edgeTtsRatePercent = 0;
   VoiceProfile _selectedVoice = VoiceProfile.male;
   bool _removeOriginalVocals = true;
 
@@ -115,13 +117,11 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       final double modelsMb = await _pipeline.getDownloadedModelsSizeMb();
-      final String ttsLabel = status.femaleTtsReady && status.sherpaKhmerTtsReady
-          ? 'Male + Female Khmer AI'
-          : status.sherpaKhmerTtsReady
-              ? 'Male MMS-TTS Ready'
-              : status.systemKhmerTtsReady
-                  ? 'System Khmer TTS (km-KH)'
-                  : 'Tap Setup Packs';
+      final String ttsLabel = status.sherpaKhmerTtsReady
+          ? 'Piseth & Sreymom + Offline #06'
+          : status.systemKhmerTtsReady
+              ? 'Piseth & Sreymom + System TTS'
+              : 'Tap Setup Packs';
 
       final String mtLabel = status.translationPacksReady
           ? 'All AI Packs Ready'
@@ -229,7 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
         overallProgress: 0.01,
         currentChunk: 0,
         totalChunks: 0,
-        statusMessage: 'Initializing 5-stage offline dubbing engine...',
+        statusMessage: 'Initializing 5-stage Chinese → Khmer dubbing engine...',
       );
     });
 
@@ -240,6 +240,8 @@ class _HomeScreenState extends State<HomeScreen> {
         removeOriginalVocals: _removeOriginalVocals,
         autoDetectVoice: _autoDetectVoice,
         enableFaceScan: _enableFaceScan,
+        useOnlineEdgeTts: _useOnlineEdgeTts,
+        edgeTtsRatePercent: _edgeTtsRatePercent,
         onProgress: (PipelineProgress p) {
           if (!mounted) return;
           setState(() {
@@ -425,7 +427,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 Text(
-                  '100% Offline • Chinese → Khmer AI',
+                  'Piseth & Sreymom + Offline #06 • zh → km',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: _textSecondary,
@@ -937,30 +939,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// កុងតាក់ប្ដូររវាងកាត់សំឡេងនិយាយចិន (រក្សាភ្លេង BGM) និងជំនួសសំឡេងទាំងស្រុង
+  /// ប្រអប់ Tick ប្ដូររវាងកាត់សំឡេងចិន (រក្សាភ្លេង BGM 80%) និងលុបទាំងអស់ (សល់តែសំឡេងខ្មែរ)
   Widget _buildVocalRemovalToggleCard() {
     return Card(
-      child: SwitchListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: CheckboxListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        controlAffinity: ListTileControlAffinity.leading,
         activeColor: _green,
-        activeTrackColor: _green.withOpacity(0.32),
-        inactiveThumbColor: _textSecondary,
+        checkColor: Colors.black,
         value: _removeOriginalVocals,
         onChanged: _isProcessing
             ? null
-            : (bool val) => setState(() => _removeOriginalVocals = val),
+            : (bool? val) {
+                if (val != null) {
+                  setState(() => _removeOriginalVocals = val);
+                }
+              },
         title: const Text(
-          'Remove Original Chinese Vocals',
+          'រក្សាភ្លេង Background 80% (ដកសំឡេងចិន)',
           style: TextStyle(
-            fontSize: 14.5,
+            fontSize: 14,
             fontWeight: FontWeight.w700,
             color: Colors.white,
           ),
         ),
         subtitle: Text(
           _removeOriginalVocals
-              ? 'Attenuates center-channel Chinese speech while keeping BGM'
-              : 'Replace Full Audio (clean Khmer voice track only)',
+              ? 'Ticked: លុបសំឡេងនិយាយចិន តែរក្សាភ្លេង BGM ត្រឹម 80%'
+              : 'Unticked: លុបទាំងសំឡេងចិន និងភ្លេង BGM (សល់តែសំឡេងខ្មែរ)',
           style: const TextStyle(fontSize: 12, color: _textSecondary),
         ),
       ),
@@ -1566,7 +1572,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 12),
 
-                      // ផ្នែក ២៖ ការកំណត់ Face Scan & Audio
+                      // ផ្នែក ២៖ ការកំណត់សំឡេង ពិសិដ្ឋ/ស្រីម៉ុម, ល្បឿន, Scan មុខ និងភ្លេង BGM
                       Container(
                         decoration: BoxDecoration(
                           color: _bgDark,
@@ -1574,7 +1580,102 @@ class _HomeScreenState extends State<HomeScreen> {
                           border: Border.all(color: _borderDark),
                         ),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
+                            SwitchListTile(
+                              activeColor: _green,
+                              value: _useOnlineEdgeTts,
+                              onChanged: _isProcessing
+                                  ? null
+                                  : (bool v) {
+                                      setState(() => _useOnlineEdgeTts = v);
+                                      setSheetState(() {});
+                                    },
+                              title: const Text(
+                                'សំឡេង ពិសិដ្ឋ & ស្រីម៉ុម (Online)',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                'ប្រើ 4G/Wi-Fi ដោយគ្មាន API Key (បើគ្មានអ៊ីនធឺណិត ប្រើប្រុស #06)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: _textSecondary,
+                                ),
+                              ),
+                            ),
+                            if (_useOnlineEdgeTts) ...<Widget>[
+                              const Divider(height: 1, color: _borderDark),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  10,
+                                  16,
+                                  12,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    const Text(
+                                      'ល្បឿននិយាយ (ពិសិដ្ឋ / ស្រីម៉ុម)',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 6,
+                                      children: <int>[-10, 0, 10, 20]
+                                          .map((int rate) {
+                                        final bool isSelected =
+                                            _edgeTtsRatePercent == rate;
+                                        final String label = rate == 0
+                                            ? '0% ធម្មតា'
+                                            : rate > 0
+                                                ? '+$rate%'
+                                                : '$rate%';
+                                        return ChoiceChip(
+                                          label: Text(
+                                            label,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: isSelected
+                                                  ? Colors.black
+                                                  : Colors.white70,
+                                            ),
+                                          ),
+                                          selected: isSelected,
+                                          selectedColor: _green,
+                                          backgroundColor: _cardDark,
+                                          side: BorderSide(
+                                            color: isSelected
+                                                ? _green
+                                                : _borderDark,
+                                          ),
+                                          onSelected: _isProcessing
+                                              ? null
+                                              : (_) {
+                                                  setState(
+                                                    () => _edgeTtsRatePercent =
+                                                        rate,
+                                                  );
+                                                  setSheetState(() {});
+                                                },
+                                        );
+                                      }).toList(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const Divider(height: 1, color: _borderDark),
                             SwitchListTile(
                               activeColor: _green,
                               value: _enableFaceScan,
@@ -1601,17 +1702,23 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                             const Divider(height: 1, color: _borderDark),
-                            SwitchListTile(
+                            CheckboxListTile(
+                              controlAffinity: ListTileControlAffinity.leading,
                               activeColor: _green,
+                              checkColor: Colors.black,
                               value: _removeOriginalVocals,
                               onChanged: _isProcessing
                                   ? null
-                                  : (bool v) {
-                                      setState(() => _removeOriginalVocals = v);
-                                      setSheetState(() {});
+                                  : (bool? v) {
+                                      if (v != null) {
+                                        setState(
+                                          () => _removeOriginalVocals = v,
+                                        );
+                                        setSheetState(() {});
+                                      }
                                     },
                               title: const Text(
-                                'Remove Original Chinese Vocals',
+                                'រក្សាភ្លេង BGM 80% (ដកសំឡេងចិន)',
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
@@ -1661,11 +1768,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               status?.nllbTranslationReady ?? false,
                             ),
                             _buildModelStatusRow(
-                              'Female Voice (khmer_tts_ls100)',
-                              status?.femaleTtsReady ?? false,
-                            ),
-                            _buildModelStatusRow(
-                              'Male Voice (MMS-TTS Sherpa)',
+                              'Male #06 Fallback (MMS-TTS Sherpa)',
                               status?.sherpaKhmerTtsReady ?? false,
                             ),
                             _buildModelStatusRow(

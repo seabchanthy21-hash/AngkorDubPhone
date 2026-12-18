@@ -1,19 +1,12 @@
 import 'package:flutter/material.dart';
 
-/// ប្រភេទម៉ាស៊ីនសំឡេងខ្មែរ Offline ដែលគាំទ្រដោយតួអង្គនីមួយៗ
-enum VoiceEngineType {
-  /// សំឡេងប្រុស៖ `facebook/mms-tts-khm` (Sherpa-ONNX ឬ System TTS Android)
-  sherpaMmsMale,
-
-  /// សំឡេងស្រី៖ `sengtha/khmer-tts-female-v2` (`khmer_tts_ls100.onnx`)
-  khmerV2Female,
-}
-
-/// គំរូសំឡេងតួអង្គខ្មែរ Offline ទាំង ២ ប្រភេទ (តួអង្គប្រុស ១ + តួអង្គស្រី ១)
+/// គំរូសំឡេងតួអង្គខ្មែរទាំង ២ ប្រភេទ (តួអង្គប្រុស ១ + តួអង្គស្រី ១)
 ///
-/// គូ C ដែលបានជ្រើសរើស៖
-/// ១. **តួអង្គប្រុស (`male`)៖** ប្រើ `mms-tts` ជាមួយ Pitch `+6%`, Speed `1.02x`, EQ `240Hz +2dB, 2800Hz +3dB`
-/// ២. **តួអង្គស្រី (`female`)៖** ប្រើ `khmer_tts_ls100.onnx` ជាមួយ Pitch `+8%`, Speed `1.05x`, EQ `3400Hz +3.5dB`
+/// - **Online (4G/Wi-Fi, គ្មាន API Key)៖**
+///   - **តួអង្គប្រុស (`male`):** Microsoft **ពិសិដ្ឋ (`km-KH-PisethNeural`)**
+///   - **តួអង្គស្រី (`female`):** Microsoft **ស្រីម៉ុម (`km-KH-SreymomNeural`)**
+/// - **Offline Fallback (ពេលដាច់អ៊ីនធឺណិត)៖**
+///   - រក្សាតែសំឡេងប្រុស **`mms-tts #06`** (`Pitch +6%`, `Speed 1.02x`, `240Hz +2dB, 2800Hz +3dB`) តែមួយគត់!
 @immutable
 class VoiceProfile {
   const VoiceProfile({
@@ -21,7 +14,7 @@ class VoiceProfile {
     required this.englishName,
     required this.khmerName,
     required this.description,
-    required this.engineType,
+    required this.edgeVoiceName,
     required this.pitchFactor,
     required this.speedFactor,
     required this.eqFilterChain,
@@ -38,19 +31,19 @@ class VoiceProfile {
   /// ឈ្មោះជាភាសាខ្មែរ (បង្ហាញលើកាត UI និង Live Subtitle)
   final String khmerName;
 
-  /// សង្ខេបលក្ខណៈសំឡេង (Engine / Pitch / Speed)
+  /// សង្ខេបលក្ខណៈសំឡេង
   final String description;
 
-  /// ម៉ាស៊ីន TTS ដែលតួអង្គនេះប្រើ
-  final VoiceEngineType engineType;
+  /// ឈ្មោះសំឡេង Microsoft Edge-TTS (`km-KH-PisethNeural` / `km-KH-SreymomNeural`)
+  final String edgeVoiceName;
 
-  /// មេគុណកម្រិតខ្ពស់ទាបសំឡេង (Pitch) ធៀបនឹង 44.1 kHz
+  /// មេគុណ Pitch (ប្រើសម្រាប់ Offline Fallback `mms-tts #06`)
   final double pitchFactor;
 
-  /// មេគុណល្បឿននិយាយចុងក្រោយ (Speed)
+  /// មេគុណ Speed (ប្រើសម្រាប់ Offline Fallback `mms-tts #06`)
   final double speedFactor;
 
-  /// ខ្សែ Filter កែពណ៌សំឡេង FFmpeg (Highpass / Equalizer)
+  /// ខ្សែ Filter FFmpeg EQ (ប្រើសម្រាប់ Offline Fallback `mms-tts #06`)
   final String eqFilterChain;
 
   /// ពណ៌ប្រចាំតួអង្គក្នុង UI
@@ -65,16 +58,11 @@ class VoiceProfile {
   bool get isFemale => id == 'female';
   bool get isMale => id == 'male';
 
-  /// បម្លែង Pitch Factor ទៅជាអក្សរភាគរយសម្រាប់បង្ហាញលើ UI (ឧ. "+6%", "+8%")
-  String get pitchLabel {
-    final int pct = ((pitchFactor - 1.0) * 100).round();
-    return pct >= 0 ? '+$pct%' : '$pct%';
-  }
+  /// ស្លាកល្បឿន/ស្ទាយ៍សង្ខេបសម្រាប់បង្ហាញលើកាត UI
+  String get pitchLabel => isFemale ? 'Sreymom' : 'Piseth';
+  String get speedLabel => 'Edge AI';
 
-  /// បម្លែង Speed Factor ទៅជាអក្សរសម្រាប់បង្ហាញលើ UI (ឧ. "1.02x")
-  String get speedLabel => '${speedFactor.toStringAsFixed(2)}x';
-
-  /// បង្កើតពាក្យបញ្ជា FFmpeg `-af` (Audio Filter) ពេញលេញសម្រាប់តួអង្គនេះ
+  /// បង្កើតពាក្យបញ្ជា FFmpeg `-af` សម្រាប់ Offline Fallback `mms-tts #06` (`+6%`, `1.02x`, `240Hz/2800Hz`)
   String buildFfmpegFilter() {
     final int shiftedRate = (baseSampleRate * pitchFactor).round();
     final double compensatingTempo = (speedFactor / pitchFactor).clamp(0.5, 2.0);
@@ -88,13 +76,13 @@ class VoiceProfile {
         'aformat=sample_fmts=fltp:sample_rates=$baseSampleRate:channel_layouts=stereo';
   }
 
-  /// គំរូសំឡេងតួអង្គប្រុស (`mms-tts` #06)
+  /// សំឡេងតួអង្គប្រុស៖ Online = ពិសិដ្ឋ • Offline Fallback = MMS-TTS #06 (`+6%`, `1.02x`)
   static const VoiceProfile male = VoiceProfile(
     id: 'male',
-    englishName: 'Male Voice',
-    khmerName: 'តួអង្គប្រុស',
-    description: 'MMS-TTS • Pitch +6% • Speed 1.02x • Smooth & clear',
-    engineType: VoiceEngineType.sherpaMmsMale,
+    englishName: 'Piseth (Male)',
+    khmerName: 'ពិសិដ្ឋ (ប្រុស)',
+    description: 'Online: Piseth • Offline: MMS-TTS #06 (+6%, 1.02x)',
+    edgeVoiceName: 'km-KH-PisethNeural',
     pitchFactor: 1.06,
     speedFactor: 1.02,
     eqFilterChain:
@@ -103,17 +91,17 @@ class VoiceProfile {
     icon: Icons.face_6_rounded,
   );
 
-  /// គំរូសំឡេងតួអង្គស្រី (`sengtha/khmer-tts-female-v2` `khmer_tts_ls100.onnx` #10)
+  /// សំឡេងតួអង្គស្រី៖ Online = ស្រីម៉ុម • Offline Fallback = MMS-TTS #06
   static const VoiceProfile female = VoiceProfile(
     id: 'female',
-    englishName: 'Female Voice',
-    khmerName: 'តួអង្គស្រី',
-    description: 'Khmer TTS v2 • Pitch +8% • Speed 1.05x • Modern & bright',
-    engineType: VoiceEngineType.khmerV2Female,
-    pitchFactor: 1.08,
-    speedFactor: 1.05,
+    englishName: 'Sreymom (Female)',
+    khmerName: 'ស្រីម៉ុម (ស្រី)',
+    description: 'Online: Sreymom • Offline: MMS-TTS #06 fallback',
+    edgeVoiceName: 'km-KH-SreymomNeural',
+    pitchFactor: 1.06,
+    speedFactor: 1.02,
     eqFilterChain:
-        'highpass=f=130,equalizer=f=220:t=q:w=1.0:g=-2,equalizer=f=3400:t=q:w=1.3:g=3.5',
+        'equalizer=f=240:t=q:w=1.0:g=2,equalizer=f=2800:t=q:w=1.2:g=3',
     badgeColor: Color(0xFF00E676),
     icon: Icons.face_3_rounded,
   );

@@ -20,7 +20,7 @@ class AppUpdateInfo {
 
 /// សេវាកម្មពិនិត្យ Update Version ក្នុងផ្ទាំង Settings (ប្រើ GitHub Public API ដោយគ្មាន API Key)
 class AppUpdateService {
-  static const String currentVersion = '1.1.0';
+  static const String currentVersion = '1.2.0';
   static const String repoSlug = 'seabchanthy21-hash/AngkorDubPhone';
 
   Future<AppUpdateInfo> checkForUpdate() async {

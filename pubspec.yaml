@@ -2,7 +2,7 @@
 name: angkor_dub_mobile
 description: "AngkorDub Mobile - កម្មវិធីបញ្ចូលសំឡេងវីដេអូខ្មែរ ១០០% Offline (ចិន ➔ ខ្មែរ)"
 publish_to: "none"
-version: 1.1.0+2
+version: 1.2.0+3
 
 # កំណត់កំណែ Dart និង Flutter SDK ដែលត្រូវគ្នា
 environment:

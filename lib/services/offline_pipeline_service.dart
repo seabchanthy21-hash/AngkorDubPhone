@@ -17,8 +17,8 @@ import 'package:whisper_flutter_new/whisper_flutter_new.dart';
 import '../models/dubbing_models.dart';
 import '../models/voice_profile.dart';
 import 'auto_voice_detector.dart';
+import 'edge_tts_service.dart';
 import 'face_gender_scanner.dart';
-import 'khmer_female_tts_service.dart';
 import 'nllb_khmer_translator.dart';
 
 /// គំរូផ្ទៃក្នុងសម្រាប់រក្សាទុកឃ្លាចិនមួយប្រយោគ និងម៉ោងក្នុងកំណាត់ Chunk ២ នាទី
@@ -110,7 +110,7 @@ class OfflinePipelineService {
   final Whisper _whisper;
   final FlutterTts _flutterTts = FlutterTts();
   final NllbKhmerTranslator _nllbTranslator = NllbKhmerTranslator();
-  final KhmerFemaleTtsService _femaleTts = KhmerFemaleTtsService();
+  final EdgeTtsService _edgeTts = EdgeTtsService();
   final FaceGenderScanner _faceScanner = FaceGenderScanner();
   final AutoVoiceDetector _autoVoiceDetector = AutoVoiceDetector();
 
@@ -124,28 +124,42 @@ class OfflinePipelineService {
     await FFmpegKit.cancel();
   }
 
-  /// ពិនិត្យស្ថានភាព Model AI ទាំងអស់ក្នុងទូរស័ព្ទ (NLLB-200, Female TTS v2, Face/Gender, Sherpa-ONNX)
+  /// លុប Model ចាស់ `khmer_female_v2/` (109 MB) ចេញពីទូរស័ព្ទដើម្បីសន្សំ Storage
+  Future<void> _cleanupLegacyFemaleModel() async {
+    try {
+      final Directory supportDir = await getApplicationSupportDirectory();
+      final Directory legacyDir = Directory(
+        p.join(supportDir.path, 'angkordub_models', 'khmer_female_v2'),
+      );
+      if (await legacyDir.exists()) {
+        await legacyDir.delete(recursive: true);
+      }
+    } catch (_) {}
+  }
+
+  /// ពិនិត្យស្ថានភាព Model AI ទាំងអស់ក្នុងទូរស័ព្ទ (NLLB-200, Face/Gender, Sherpa-ONNX #06)
   Future<OfflineModelsStatus> checkOfflineModelsStatus() async {
+    await _cleanupLegacyFemaleModel();
     final bool nllbReady = await _nllbTranslator.isModelDownloaded();
-    final bool femaleReady = await _femaleTts.isModelDownloaded();
     final bool faceReady = await _faceScanner.isModelDownloaded();
     final bool sherpaReady = await _ensureSherpaKhmerModelFiles() != null;
     final bool systemTtsReady = await _isSystemKhmerTtsAvailable();
 
     return OfflineModelsStatus(
       nllbTranslationReady: nllbReady,
-      femaleTtsReady: femaleReady,
       faceGenderReady: faceReady,
       sherpaKhmerTtsReady: sherpaReady,
       systemKhmerTtsReady: systemTtsReady,
     );
   }
 
-  /// ទាញយក Model AI ដែលខ្វះទាំងអស់ (NLLB-200 + Female khmer_tts_ls100 + Face/Gender)
+  /// ទាញយក Model AI ដែលខ្វះទាំងអស់ (NLLB-200 + Face/Gender)
   /// តាម Dart HttpClient ដែលដំណើរការបាន **ទាំង 4G/5G Mobile Data និង Wi-Fi**
   Future<OfflineModelsStatus> ensureOfflineTranslationModels({
     void Function(String message, double? progress)? onStatus,
   }) async {
+    await _cleanupLegacyFemaleModel();
+
     if (!await _nllbTranslator.isModelDownloaded()) {
       await _nllbTranslator.downloadModelsIfNeeded(
         onProgress: (ModelDownloadProgress p) {
@@ -153,22 +167,8 @@ class OfflinePipelineService {
               '${p.downloadedMb.toStringAsFixed(0)}/${p.totalMb.toStringAsFixed(0)} MB';
           final int pct = (p.fraction * 100).round();
           onStatus?.call(
-            'Downloading 1/3 NLLB-200 zh→km ($mbText • $pct%)...',
-            p.fraction * 0.80,
-          );
-        },
-      );
-    }
-
-    if (!await _femaleTts.isModelDownloaded()) {
-      await _femaleTts.downloadModelsIfNeeded(
-        onProgress: (ModelDownloadProgress p) {
-          final String mbText =
-              '${p.downloadedMb.toStringAsFixed(0)}/${p.totalMb.toStringAsFixed(0)} MB';
-          final int pct = (p.fraction * 100).round();
-          onStatus?.call(
-            'Downloading 2/3 Female Voice khmer_tts_ls100 ($mbText • $pct%)...',
-            0.80 + p.fraction * 0.14,
+            'Downloading 1/2 NLLB-200 zh→km ($mbText • $pct%)...',
+            p.fraction * 0.88,
           );
         },
       );
@@ -181,8 +181,8 @@ class OfflinePipelineService {
               '${p.downloadedMb.toStringAsFixed(0)}/${p.totalMb.toStringAsFixed(0)} MB';
           final int pct = (p.fraction * 100).round();
           onStatus?.call(
-            'Downloading 3/3 Face & Gender AI ($mbText • $pct%)...',
-            0.94 + p.fraction * 0.06,
+            'Downloading 2/2 Face & Gender AI ($mbText • $pct%)...',
+            0.88 + p.fraction * 0.12,
           );
         },
       );
@@ -194,9 +194,8 @@ class OfflinePipelineService {
   /// គណនាទំហំ Model ដែលទាញយកទុកក្នុងទូរស័ព្ទសរុប (MB)
   Future<double> getDownloadedModelsSizeMb() async {
     final int nllb = await _nllbTranslator.getDownloadedBytes();
-    final int female = await _femaleTts.getDownloadedBytes();
     final int face = await _faceScanner.getDownloadedBytes();
-    return (nllb + female + face) / (1024 * 1024);
+    return (nllb + face) / (1024 * 1024);
   }
 
   /// លុប File Cache បណ្ដោះអាសន្ន (`angkordub_*`) ដើម្បីសម្អាតទំហំផ្ទុក
@@ -263,6 +262,8 @@ class OfflinePipelineService {
     required bool removeOriginalVocals,
     bool autoDetectVoice = false,
     bool enableFaceScan = true,
+    bool useOnlineEdgeTts = true,
+    int edgeTtsRatePercent = 0,
     required void Function(PipelineProgress progress) onProgress,
   }) async {
     _isCancelled = false;
@@ -313,7 +314,6 @@ class OfflinePipelineService {
       _throwIfCancelled();
 
       await _nllbTranslator.init();
-      await _femaleTts.init();
       if (autoDetectVoice && enableFaceScan) {
         await _faceScanner.init();
       }
@@ -321,9 +321,9 @@ class OfflinePipelineService {
       sherpaTts = await _createSherpaKhmerTtsIfAvailable();
       if (sherpaTts == null) {
         final bool systemReady = await _isSystemKhmerTtsAvailable();
-        if (!systemReady && !await _femaleTts.isModelDownloaded()) {
+        if (!systemReady && !useOnlineEdgeTts) {
           throw StateError(
-            'No offline Khmer TTS engine found. Download female voice or bundle Sherpa-ONNX.',
+            'No Khmer TTS engine found (enable Online Edge-TTS or bundle Sherpa-ONNX).',
           );
         }
         if (systemReady) {
@@ -506,7 +506,9 @@ class OfflinePipelineService {
 
             final VoiceProfile activeVoice = seg.detectedVoice ?? voiceProfile;
 
-            // ដំណាក់កាលទី ៤៖ អានជាសំឡេងខ្មែរ Offline + បម្លែងតាមសំឡេងតួអង្គទាំង ៦
+            // ដំណាក់កាលទី ៤៖
+            // ១) បើបើក Online Edge-TTS៖ ប្រើ ពិសិដ្ឋ (ប្រុស) ឬ ស្រីម៉ុម (ស្រី) ដោយឥតប្រើ API Key
+            // ២) បើគ្មានអ៊ីនធឺណិត / បិទ Online៖ Fallback ទៅប្រើតែសំឡេងប្រុស #06 (Offline Sherpa-ONNX mms-tts)
             onProgress(
               PipelineProgress(
                 stage: PipelineStage.synthesizingTtsAndDsp,
@@ -518,32 +520,52 @@ class OfflinePipelineService {
               ),
             );
 
-            // ប្រើ .wav ជានិច្ចសម្រាប់ Female ONNX និង Sherpa-ONNX; .caf តែពេលប្រើ iOS System TTS
-            final bool usingSystemIosTts =
-                activeVoice.engineType == VoiceEngineType.sherpaMmsMale &&
-                    sherpaTts == null &&
-                    Platform.isIOS;
-            final String rawTtsExt = usingSystemIosTts ? 'caf' : 'wav';
-            final String rawTtsPath =
-                p.join(chunkWorkDir.path, 'tts_raw_$s.$rawTtsExt');
+            final String edgeMp3Path =
+                p.join(chunkWorkDir.path, 'tts_edge_$s.mp3');
             final String dspWavPath =
                 p.join(chunkWorkDir.path, 'tts_dsp_$s.wav');
 
-            final bool ttsOk = await _synthesizeKhmerSpeech(
-              text: khmerText,
-              outputPath: rawTtsPath,
-              activeVoice: activeVoice,
-              sherpaTts: sherpaTts,
-            );
-            if (!ttsOk) continue;
+            bool preparedDsp = false;
+            if (useOnlineEdgeTts) {
+              final bool edgeOk = await _edgeTts.synthesizeToMp3(
+                text: khmerText,
+                voiceName: activeVoice.edgeVoiceName,
+                outputMp3Path: edgeMp3Path,
+                ratePercent: edgeTtsRatePercent,
+              );
+              if (edgeOk) {
+                preparedDsp = await _convertEdgeMp3ToStereo44kWav(
+                  inputMp3Path: edgeMp3Path,
+                  outputWavPath: dspWavPath,
+                );
+              }
+              await _safeDeleteFile(edgeMp3Path);
+            }
 
-            final bool dspOk = await _applyCharacterVoiceDsp(
-              inputPath: rawTtsPath,
-              outputPath: dspWavPath,
-              profile: activeVoice,
-            );
-            await _safeDeleteFile(rawTtsPath);
-            if (!dspOk) continue;
+            bool usedOfflineFallback = false;
+            if (!preparedDsp) {
+              final bool usingSystemIosTts =
+                  sherpaTts == null && Platform.isIOS;
+              final String rawTtsExt = usingSystemIosTts ? 'caf' : 'wav';
+              final String rawTtsPath =
+                  p.join(chunkWorkDir.path, 'tts_raw_$s.$rawTtsExt');
+
+              final bool ttsOk = await _synthesizeOfflineMaleSpeech(
+                text: khmerText,
+                outputPath: rawTtsPath,
+                sherpaTts: sherpaTts,
+              );
+              if (!ttsOk) continue;
+
+              final bool dspOk = await _applyCharacterVoiceDsp(
+                inputPath: rawTtsPath,
+                outputPath: dspWavPath,
+                profile: VoiceProfile.male,
+              );
+              await _safeDeleteFile(rawTtsPath);
+              if (!dspOk) continue;
+              usedOfflineFallback = true;
+            }
 
             // ដំណាក់កាលទី ៥A៖ Smart Timing Sync (បង្កើនល្បឿន <= 1.35x + កាត់កុំឱ្យជាន់គ្នា)
             final int nextStartMs = (s + 1 < chineseSegments.length)
@@ -576,7 +598,9 @@ class OfflinePipelineService {
                 chineseText: seg.chineseText,
                 khmerText: khmerText,
                 appliedSpeedRatio: appliedSpeed,
-                voiceKhmerName: activeVoice.khmerName,
+                voiceKhmerName: usedOfflineFallback
+                    ? 'ប្រុស #06 (Offline)'
+                    : activeVoice.khmerName,
                 isAutoDetectedVoice: autoDetectVoice && seg.detectedVoice != null,
               );
               allSubtitles.add(entry);
@@ -680,10 +704,9 @@ class OfflinePipelineService {
         processingDuration: totalStopwatch.elapsed,
       );
     } finally {
-      // ដោះលែង Native Memory របស់ Sherpa-ONNX, NLLB-200, Female TTS, Face Scanner និងលុប Temp
+      // ដោះលែង Native Memory របស់ Sherpa-ONNX, NLLB-200, Face Scanner និងលុប Temp
       sherpaTts?.free();
       await _nllbTranslator.release();
-      await _femaleTts.release();
       await _faceScanner.release();
       await _safeDeleteDir(jobDir);
     }
@@ -762,12 +785,12 @@ class OfflinePipelineService {
             'stereotools=mlev=0.08:slev=1.0,'
             'equalizer=f=1000:width_type=h:width=1600:g=-12,'
             'equalizer=f=2800:t=q:w=1.4:g=-10,'
-            'volume=0.50'
+            'volume=0.80'
         : 'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,'
             'equalizer=f=450:t=q:w=1.0:g=-8,'
             'equalizer=f=1200:t=q:w=1.2:g=-14,'
             'equalizer=f=2600:t=q:w=1.4:g=-12,'
-            'volume=0.42';
+            'volume=0.80';
 
     final String cmd =
         '-y -i ${_q(chunkVideoPath)} -vn -af ${_q(filter)} -c:a pcm_s16le ${_q(outputWavPath)}';
@@ -972,24 +995,25 @@ class OfflinePipelineService {
     _ttsConfigured = true;
   }
 
-  /// បម្លែងអត្ថបទខ្មែរទៅជា File សំឡេង៖
-  /// - តួអង្គស្រី៖ ប្រើ `khmer_tts_ls100.onnx` (`KhmerFemaleTtsService`) ជាអាទិភាព (Fallback ទៅ `mms-tts` បើចាំបាច់)
-  /// - តួអង្គប្រុស៖ ប្រើ `mms-tts` (`Sherpa-ONNX` ឬ System `flutter_tts` Android)
-  Future<bool> _synthesizeKhmerSpeech({
+  /// បម្លែង MP3 ពី Edge-TTS (ពិសិដ្ឋ/ស្រីម៉ុម) ទៅជា WAV Stereo 44.1kHz សម្រាប់ Smart Timing Sync
+  Future<bool> _convertEdgeMp3ToStereo44kWav({
+    required String inputMp3Path,
+    required String outputWavPath,
+  }) async {
+    final String cmd =
+        '-y -i ${_q(inputMp3Path)} '
+        '-af ${_q('aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo')} '
+        '-c:a pcm_s16le ${_q(outputWavPath)}';
+    final bool ok = await _runFfmpeg(cmd);
+    return ok && await File(outputWavPath).exists();
+  }
+
+  /// បម្លែងអត្ថបទខ្មែរទៅជា File សំឡេងបម្រុង Offline ប្រើ `mms-tts` (`Sherpa-ONNX` ឬ System `flutter_tts`)
+  Future<bool> _synthesizeOfflineMaleSpeech({
     required String text,
     required String outputPath,
-    required VoiceProfile activeVoice,
     sherpa_onnx.OfflineTts? sherpaTts,
   }) async {
-    if (activeVoice.engineType == VoiceEngineType.khmerV2Female) {
-      final bool v2Ok = await _femaleTts.synthesizeToWav(
-        text: text,
-        outputWavPath: outputPath,
-      );
-      if (v2Ok) return true;
-      // ករណីបម្រុងបើអត្ថបទមានតែពាក្យអង់គ្លេស -> ឱ្យ Sherpa MMS ជួយអានជំនួសដើម្បីកុំឱ្យស្ងាត់
-    }
-
     if (sherpaTts != null) {
       final sherpa_onnx.GeneratedAudio audio = sherpaTts.generate(
         text: text,
