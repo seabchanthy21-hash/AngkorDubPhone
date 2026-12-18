@@ -6,6 +6,10 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ------------------------------------------------------------------------
   # ជំហានទី ១A៖ ផ្ទៀងផ្ទាត់ Dart Code យ៉ាងរហ័សលើ Linux (១–២ នាទី) មុន Build iOS
@@ -71,6 +75,7 @@ jobs:
     name: Build Unsigned iOS IPA
     needs: [dart-analyze, export-khmer-tts]
     runs-on: macos-26-intel
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -85,7 +90,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          cache: true
+          cache: false
 
       - name: Generate iOS Runner Scaffolding while Preserving Custom Configs
         run: |
