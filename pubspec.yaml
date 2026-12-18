@@ -2,7 +2,7 @@
 name: angkor_dub_mobile
 description: "AngkorDub Mobile - កម្មវិធីបញ្ចូលសំឡេងវីដេអូខ្មែរ ១០០% Offline (ចិន ➔ ខ្មែរ)"
 publish_to: "none"
-version: 1.2.0+3
+version: 1.3.0+4
 
 # កំណត់កំណែ Dart និង Flutter SDK ដែលត្រូវគ្នា
 environment:
@@ -26,12 +26,8 @@ dependencies:
   # ដំណើរការ ១០០% Offline លើ iOS 16+ និង Android (មិនពឹង Google ML Kit ទេ)
   flutter_onnxruntime: ^1.10.0
 
-  # [ដំណាក់កាល ៤ - សំខាន់សម្រាប់ iPhone 12 Pro / iOS]
-  # ម៉ាស៊ីន Neural Khmer TTS ១០០% Offline (VITS ONNX) ដំណើរការផ្ទាល់លើ CPU ទូរស័ព្ទ
-  sherpa_onnx: ^2.0.4
-
-  # [ដំណាក់កាល ៤ - ជំនួយបម្រុងលើ Android] ម៉ាស៊ីន Text-to-Speech (km-KH) លើប្រព័ន្ធ Android
-  flutter_tts: ^4.2.4
+  # [ដំណាក់កាល ៤] សំឡេងខ្មែរ ពិសិដ្ឋ & ស្រីម៉ុម ប្រើ Microsoft Edge Neural TTS តាម 4G/Wi-Fi ដោយគ្មាន API Key
+  # (ដំណើរការផ្ទាល់ក្នុង EdgeTtsService និងបម្លែងតាម FFmpeg)
 
   # ជ្រើសរើសវីដេអូពីកម្មវិធី Photos (image_picker) និង Files (file_picker), ចាក់សាកល្បង, និងរក្សាទុកចូល Gallery
   image_picker: ^1.2.4
@@ -62,9 +58,7 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
 
-  # ទីតាំងផ្ទុក Logo និង Model TTS ខ្មែរ Offline៖
+  # ទីតាំងផ្ទុក Logo កម្មវិធី៖
   # - assets/icon/      : App Logo PNG (1024x1024)
-  # - assets/khmer_tts/ : Sherpa-ONNX Khmer TTS (model.onnx + tokens.txt)
   assets:
     - assets/icon/app_icon.png
-    - assets/khmer_tts/

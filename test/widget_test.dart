@@ -26,16 +26,14 @@ Int16List _generateTonePcm({
 }
 
 void main() {
-  test('VoiceProfile presets map to Piseth/Sreymom Edge-TTS and Male #06 fallback DSP', () {
+  test('VoiceProfile presets map strictly to Piseth and Sreymom Edge-TTS voices', () {
     expect(VoiceProfile.presets.length, 2);
     expect(VoiceProfile.male.id, 'male');
     expect(VoiceProfile.female.id, 'female');
+    expect(VoiceProfile.male.isMale, isTrue);
+    expect(VoiceProfile.female.isFemale, isTrue);
     expect(VoiceProfile.male.edgeVoiceName, EdgeTtsService.maleVoice);
     expect(VoiceProfile.female.edgeVoiceName, EdgeTtsService.femaleVoice);
-    for (final VoiceProfile profile in VoiceProfile.presets) {
-      expect(profile.buildFfmpegFilter(), contains('asetrate='));
-      expect(profile.buildFfmpegFilter(), contains('atempo='));
-    }
   });
 
   test('AutoVoiceDetector classifies male vs female voices cleanly', () {

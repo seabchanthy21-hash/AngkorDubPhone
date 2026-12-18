@@ -129,14 +129,12 @@ class PipelineProgress {
   final SubtitleEntry? latestSubtitle;
 }
 
-/// ស្ថានភាព Model Offline ក្នុងទូរស័ព្ទ (NLLB-200 + Face/Gender + Sherpa-ONNX Male #06)
+/// ស្ថានភាព Model AI ក្នុងទូរស័ព្ទ (NLLB-200 + Face/Gender)
 @immutable
 class OfflineModelsStatus {
   const OfflineModelsStatus({
     required this.nllbTranslationReady,
     required this.faceGenderReady,
-    required this.sherpaKhmerTtsReady,
-    required this.systemKhmerTtsReady,
   });
 
   /// ត្រឡប់ true បើ Model បកប្រែចិន ➔ ខ្មែរ (`NLLB-200 Mobile`) មានលើម៉ាស៊ីន
@@ -145,17 +143,8 @@ class OfflineModelsStatus {
   /// ត្រឡប់ true បើ Model Scan មុខ/ភេទ (`det_10g.onnx` + `genderage.onnx`) មានលើម៉ាស៊ីន
   final bool faceGenderReady;
 
-  /// ត្រឡប់ true បើមាន Model ONNX ប្រុស #06 (`mms-tts` `model.onnx` + `tokens.txt`)
-  final bool sherpaKhmerTtsReady;
-
-  /// ត្រឡប់ true បើប្រព័ន្ធទូរស័ព្ទមាន Google/System TTS `km-KH` (Android)
-  final bool systemKhmerTtsReady;
-
   /// ត្រឡប់ true លុះត្រាតែ Model ដែលត្រូវទាញយកតាម 4G/Wi-Fi ទាំងអស់រួចរាល់
   bool get translationPacksReady => nllbTranslationReady && faceGenderReady;
-
-  /// ត្រឡប់ true បើមានម៉ាស៊ីនអានសំឡេងខ្មែរ Offline Fallback (Sherpa-ONNX ឬ System TTS)
-  bool get khmerTtsAvailable => sherpaKhmerTtsReady || systemKhmerTtsReady;
 }
 
 /// លទ្ធផលចុងក្រោយបន្ទាប់ពីបញ្ចូលសំឡេងវីដេអូរួចរាល់

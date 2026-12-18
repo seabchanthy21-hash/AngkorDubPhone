@@ -37,57 +37,18 @@ jobs:
           flutter test
 
   # ------------------------------------------------------------------------
-  # ជំហានទី ១B៖ បម្លែង Model សំឡេងខ្មែរ (facebook/mms-tts khm -> Sherpa-ONNX)
-  # ------------------------------------------------------------------------
-  export-khmer-tts:
-    name: Prepare Khmer Neural TTS (ONNX)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.10
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-
-      - name: Install PyTorch CPU, ONNX & Sherpa-ONNX
-        run: |
-          python -m pip install --upgrade pip
-          pip install --no-cache-dir "numpy<2" Cython==0.29.36 scipy==1.11.4 onnx==1.15.0 sherpa-onnx
-          pip install --no-cache-dir torch==2.1.2 --index-url https://download.pytorch.org/whl/cpu
-
-      - name: Export & Verify Khmer TTS ONNX Model
-        run: |
-          python scripts/export_khmer_tts_onnx.py --output-dir assets/khmer_tts --verify
-
-      - name: Upload Khmer TTS ONNX Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: khmer-tts-onnx
-          path: |
-            assets/khmer_tts/model.onnx
-            assets/khmer_tts/tokens.txt
-          retention-days: 3
-
-  # ------------------------------------------------------------------------
   # ជំហានទី ២៖ Build iOS App (.ipa) នៅលើ Cloud macOS ដោយប្រើ Xcode & CocoaPods
-  # (NLLB-200 Chinese->Khmer Translation Model ត្រូវបានទាញយកក្នុង App ផ្ទាល់តាម 4G/Wi-Fi ដើម្បីឱ្យ IPA តូច)
+  # (NLLB-200 Chinese->Khmer Translation Model ត្រូវបានទាញយកក្នុង App ផ្ទាល់តាម 4G/Wi-Fi;
+  #  សំឡេងខ្មែរប្រើ ពិសិដ្ឋ & ស្រីម៉ុម Edge-TTS Online ដោយគ្មាន API Key ដើម្បីឱ្យ IPA តូចស្ដើងបំផុត)
   # ------------------------------------------------------------------------
   build-ios-ipa:
     name: Build Unsigned iOS IPA
-    needs: [dart-analyze, export-khmer-tts]
+    needs: [dart-analyze]
     runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Download Khmer TTS ONNX Model into assets
-        uses: actions/download-artifact@v4
-        with:
-          name: khmer-tts-onnx
-          path: assets/khmer_tts
 
       - name: Set up Flutter (Stable)
         uses: subosito/flutter-action@v2
@@ -119,7 +80,7 @@ jobs:
             'STRIP_INSTALLED_PRODUCT = NO' \
             'STRIP_STYLE = non-global' \
             'DEPLOYMENT_POSTPROCESSING = NO' \
-            'OTHER_LDFLAGS = $(inherited) -Wl,-export_dynamic -Wl,-u,_request -Wl,-u,_SherpaOnnxCreateOfflineTts' \
+            'OTHER_LDFLAGS = $(inherited) -Wl,-export_dynamic -Wl,-u,_request' \
             >> ios/Flutter/Release.xcconfig
 
       - name: Install Flutter Packages, App Icons, Verify Dart & CocoaPods
@@ -209,7 +170,7 @@ jobs:
             done
           fi
 
-          echo "$ALL_EXPORTS" | grep -E "(_request$|_SherpaOnnxCreateOfflineTts$)" || true
+          echo "$ALL_EXPORTS" | grep -E "_request$" || true
           echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_request$" || {
             echo "ERROR: Whisper FFI symbol '_request' is NOT exported!"
             echo "=== Checking exact _request symbols in Runner ==="
@@ -218,11 +179,7 @@ jobs:
             cat ios/Flutter/Release.xcconfig || true
             exit 1
           }
-          echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_SherpaOnnxCreateOfflineTts$" || {
-            echo "ERROR: Sherpa-ONNX FFI symbol '_SherpaOnnxCreateOfflineTts' is NOT exported!"
-            exit 1
-          }
-          echo "Verified both _request and _SherpaOnnxCreateOfflineTts are exported!"
+          echo "Verified Whisper _request symbol is exported!"
 
           mkdir -p build/ipa/Payload
           cp -R "$RUNNER_APP" build/ipa/Payload/Runner.app
@@ -308,7 +265,7 @@ jobs:
               "version": short_ver,
               "buildVersion": str(build_ver),
               "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
-              "localizedDescription": f"Build #{build_ver} ({sha}) - Edge-TTS ពិសិដ្ឋ/ស្រីម៉ុម + Offline #06 + 80% BGM.",
+              "localizedDescription": f"Build #{build_ver} ({sha}) - ពិសិដ្ឋ & ស្រីម៉ុម (4G/Wi-Fi) + 80% BGM.",
               "downloadURL": dl_url,
               "size": ipa_size,
               "minOSVersion": "16.0",
@@ -329,7 +286,7 @@ jobs:
                       "bundleIdentifier": bundle_id,
                       "developerName": "seabchanthy21",
                       "subtitle": "Chinese -> Khmer AI Video Dubbing",
-                      "localizedDescription": "បញ្ចូលសំឡេងវីដេអូ ចិន -> ខ្មែរ លើ iPhone 12 Pro (សំឡេង ពិសិដ្ឋ & ស្រីម៉ុម Online ឥតប្រើ API Key + Offline #06, ស្កេនមុខតួអង្គ និងរក្សាភ្លេង BGM 80%)។",
+                      "localizedDescription": "បញ្ចូលសំឡេងវីដេអូ ចិន -> ខ្មែរ លើ iPhone 12 Pro (សំឡេង ពិសិដ្ឋ & ស្រីម៉ុម 4G/Wi-Fi ឥតប្រើ API Key + ស្កេនមុខតួអង្គ + រក្សាភ្លេង BGM 80%)។",
                       "iconURL": icon_url,
                       "tintColor": "8C52FF",
                       "downloadURL": dl_url,

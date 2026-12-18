@@ -54,10 +54,9 @@ class _HomeScreenState extends State<HomeScreen> {
   VideoProbeInfo? _selectedVideoInfo;
   bool _isProbingVideo = false;
 
-  // ការកំណត់បញ្ចូលសំឡេង (Online Piseth/Sreymom + Auto Scan Face+Voice + Fallback ប្រុស #06 + រក្សាភ្លេង 80%)
+  // ការកំណត់បញ្ចូលសំឡេង (ពិសិដ្ឋ & ស្រីម៉ុម 4G/Wi-Fi + Auto Scan Face+Voice + រក្សាភ្លេង BGM 80%)
   bool _autoDetectVoice = true;
   bool _enableFaceScan = true;
-  bool _useOnlineEdgeTts = true;
   int _edgeTtsRatePercent = 0;
   VoiceProfile _selectedVoice = VoiceProfile.male;
   bool _removeOriginalVocals = true;
@@ -117,12 +116,6 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       final double modelsMb = await _pipeline.getDownloadedModelsSizeMb();
-      final String ttsLabel = status.sherpaKhmerTtsReady
-          ? 'Piseth & Sreymom + Offline #06'
-          : status.systemKhmerTtsReady
-              ? 'Piseth & Sreymom + System TTS'
-              : 'Tap Setup Packs';
-
       final String mtLabel = status.translationPacksReady
           ? 'All AI Packs Ready'
           : 'Tap Setup Packs to download';
@@ -132,9 +125,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _modelsStatus = status;
         _downloadedModelsMb = modelsMb;
         _modelDownloadProgress = null;
-        _modelStatusMessage = status.khmerTtsAvailable
-            ? '$mtLabel • $ttsLabel'
-            : '$mtLabel • Bundle Khmer ONNX TTS or install km-KH voice';
+        _modelStatusMessage = '$mtLabel • ពិសិដ្ឋ & ស្រីម៉ុម (4G/Wi-Fi)';
       });
     } catch (e) {
       if (!mounted) return;
@@ -240,7 +231,6 @@ class _HomeScreenState extends State<HomeScreen> {
         removeOriginalVocals: _removeOriginalVocals,
         autoDetectVoice: _autoDetectVoice,
         enableFaceScan: _enableFaceScan,
-        useOnlineEdgeTts: _useOnlineEdgeTts,
         edgeTtsRatePercent: _edgeTtsRatePercent,
         onProgress: (PipelineProgress p) {
           if (!mounted) return;
@@ -427,7 +417,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 Text(
-                  'Piseth & Sreymom + Offline #06 • zh → km',
+                  'ពិសិដ្ឋ & ស្រីម៉ុម (4G/Wi-Fi) • zh → km',
                   style: TextStyle(
                     fontSize: 11.5,
                     color: _textSecondary,
@@ -533,11 +523,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// ផ្ទាំងជូនដំណឹងខាងលើបង្ហាញស្ថានភាព Model Offline និងរបារវឌ្ឍនភាពពេលទាញយក
+  /// ផ្ទាំងជូនដំណឹងខាងលើបង្ហាញស្ថានភាព Model AI និងរបារវឌ្ឍនភាពពេលទាញយក
   Widget _buildOfflineBanner() {
     final bool ready = _modelsStatus?.translationPacksReady ?? false;
-    final bool ttsOk = _modelsStatus?.khmerTtsAvailable ?? true;
-    final Color statusColor = (ready && ttsOk) ? _green : Colors.amberAccent;
+    final Color statusColor = ready ? _green : Colors.amberAccent;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1602,7 +1591,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 12),
 
-                      // ផ្នែក ២៖ ការកំណត់សំឡេង ពិសិដ្ឋ/ស្រីម៉ុម, ល្បឿន, Scan មុខ និងភ្លេង BGM
+                      // ផ្នែក ២៖ ការកំណត់ល្បឿន ពិសិដ្ឋ/ស្រីម៉ុម, Scan មុខ និងភ្លេង BGM
                       Container(
                         decoration: BoxDecoration(
                           color: _bgDark,
@@ -1612,99 +1601,79 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            SwitchListTile(
-                              activeColor: _green,
-                              value: _useOnlineEdgeTts,
-                              onChanged: _isProcessing
-                                  ? null
-                                  : (bool v) {
-                                      setState(() => _useOnlineEdgeTts = v);
-                                      setSheetState(() {});
-                                    },
-                              title: const Text(
-                                'សំឡេង ពិសិដ្ឋ & ស្រីម៉ុម (Online)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                12,
+                                16,
+                                12,
                               ),
-                              subtitle: const Text(
-                                'ប្រើ 4G/Wi-Fi ដោយគ្មាន API Key (បើគ្មានអ៊ីនធឺណិត ប្រើប្រុស #06)',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: _textSecondary,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  const Text(
+                                    'ល្បឿននិយាយ (ពិសិដ្ឋ & ស្រីម៉ុម)',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'ប្រើ 4G/Wi-Fi ដោយគ្មាន API Key',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: _textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: <int>[-10, 0, 10, 20]
+                                        .map((int rate) {
+                                      final bool isSelected =
+                                          _edgeTtsRatePercent == rate;
+                                      final String label = rate == 0
+                                          ? '0% ធម្មតា'
+                                          : rate > 0
+                                              ? '+$rate%'
+                                              : '$rate%';
+                                      return ChoiceChip(
+                                        label: Text(
+                                          label,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: isSelected
+                                                ? Colors.black
+                                                : Colors.white70,
+                                          ),
+                                        ),
+                                        selected: isSelected,
+                                        selectedColor: _green,
+                                        backgroundColor: _cardDark,
+                                        side: BorderSide(
+                                          color: isSelected
+                                              ? _green
+                                              : _borderDark,
+                                        ),
+                                        onSelected: _isProcessing
+                                            ? null
+                                            : (_) {
+                                                setState(
+                                                  () => _edgeTtsRatePercent =
+                                                      rate,
+                                                );
+                                                setSheetState(() {});
+                                              },
+                                      );
+                                    }).toList(),
+                                  ),
+                                ],
                               ),
                             ),
-                            if (_useOnlineEdgeTts) ...<Widget>[
-                              const Divider(height: 1, color: _borderDark),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  10,
-                                  16,
-                                  12,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    const Text(
-                                      'ល្បឿននិយាយ (ពិសិដ្ឋ / ស្រីម៉ុម)',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: <int>[-10, 0, 10, 20]
-                                          .map((int rate) {
-                                        final bool isSelected =
-                                            _edgeTtsRatePercent == rate;
-                                        final String label = rate == 0
-                                            ? '0% ធម្មតា'
-                                            : rate > 0
-                                                ? '+$rate%'
-                                                : '$rate%';
-                                        return ChoiceChip(
-                                          label: Text(
-                                            label,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: isSelected
-                                                  ? Colors.black
-                                                  : Colors.white70,
-                                            ),
-                                          ),
-                                          selected: isSelected,
-                                          selectedColor: _green,
-                                          backgroundColor: _cardDark,
-                                          side: BorderSide(
-                                            color: isSelected
-                                                ? _green
-                                                : _borderDark,
-                                          ),
-                                          onSelected: _isProcessing
-                                              ? null
-                                              : (_) {
-                                                  setState(
-                                                    () => _edgeTtsRatePercent =
-                                                        rate,
-                                                  );
-                                                  setSheetState(() {});
-                                                },
-                                        );
-                                      }).toList(),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
                             const Divider(height: 1, color: _borderDark),
                             SwitchListTile(
                               activeColor: _green,
@@ -1798,12 +1767,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               status?.nllbTranslationReady ?? false,
                             ),
                             _buildModelStatusRow(
-                              'Male #06 Fallback (MMS-TTS Sherpa)',
-                              status?.sherpaKhmerTtsReady ?? false,
-                            ),
-                            _buildModelStatusRow(
                               'Face & Gender AI (det_10g + genderage)',
                               status?.faceGenderReady ?? false,
+                            ),
+                            _buildModelStatusRow(
+                              'ពិសិដ្ឋ & ស្រីម៉ុម Voice (Online 4G/Wi-Fi)',
+                              true,
                             ),
                             const SizedBox(height: 10),
                             Row(
