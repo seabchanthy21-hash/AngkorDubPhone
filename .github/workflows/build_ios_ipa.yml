@@ -132,13 +132,17 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            CODE_SIGN_STYLE=Manual 2>&1 | tee /tmp/xcodebuild.log || {
+            CODE_SIGN_STYLE=Manual \
+            DEAD_CODE_STRIPPING=NO \
+            STRIP_INSTALLED_PRODUCT=NO \
+            STRIP_STYLE=non-global \
+            DEPLOYMENT_POSTPROCESSING=NO 2>&1 | tee /tmp/xcodebuild.log || {
               echo "=== XCODE ERRORS ==="
               grep -n -C 2 "error:" /tmp/xcodebuild.log | tail -n 60 || true
               exit 1
             }
 
-      - name: Package Runner.app into Sideloadly-ready IPA
+      - name: Verify FFI Symbols & Package Runner.app into Sideloadly-ready IPA
         run: |
           RUNNER_APP="$(find build/ios -name 'Runner.app' -type d | head -n 1)"
           if [ -z "$RUNNER_APP" ]; then
@@ -146,6 +150,31 @@ jobs:
             exit 1
           fi
           echo "Found Runner.app at: $RUNNER_APP"
+
+          echo "=== Verifying FFI symbols required by dlsym(RTLD_DEFAULT, ...) ==="
+          RUNNER_BIN="$RUNNER_APP/Runner"
+          ALL_EXPORTS="$(nm -gU "$RUNNER_BIN" 2>/dev/null || true)"
+          if [ -d "$RUNNER_APP/Frameworks" ]; then
+            for fw in "$RUNNER_APP/Frameworks/"*.framework; do
+              [ -d "$fw" ] || continue
+              fw_name="$(basename "$fw" .framework)"
+              if [ -f "$fw/$fw_name" ]; then
+                ALL_EXPORTS="$ALL_EXPORTS"$'\n'"$(nm -gU "$fw/$fw_name" 2>/dev/null || true)"
+              fi
+            done
+          fi
+
+          echo "$ALL_EXPORTS" | grep -E "(_request$|_SherpaOnnxCreateOfflineTts$)" || true
+          echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_request$" || {
+            echo "ERROR: Whisper FFI symbol '_request' is NOT exported!"
+            exit 1
+          }
+          echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_SherpaOnnxCreateOfflineTts$" || {
+            echo "ERROR: Sherpa-ONNX FFI symbol '_SherpaOnnxCreateOfflineTts' is NOT exported!"
+            exit 1
+          }
+          echo "Verified both _request and _SherpaOnnxCreateOfflineTts are exported!"
+
           mkdir -p build/ipa/Payload
           cp -R "$RUNNER_APP" build/ipa/Payload/Runner.app
           cd build/ipa

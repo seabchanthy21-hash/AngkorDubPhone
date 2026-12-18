@@ -46,6 +46,28 @@ post_install do |installer|
       config.build_settings['CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER'] = 'NO'
       # ដក Architecture i386 ចេញលើ Simulator ដើម្បីកុំឱ្យប៉ះទង្គិចជាមួយ C++ AI Frameworks
       config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386'
+      # ការពារកុំឱ្យ Xcode Release លុប C/C++ FFI symbols (request របស់ Whisper & SherpaOnnx)
+      config.build_settings['DEAD_CODE_STRIPPING'] = 'NO'
+      config.build_settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
+      config.build_settings['STRIP_STYLE'] = 'non-global'
+      config.build_settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
+    end
+  end
+
+  # រក្សា Dynamic Export Table លើ Target Runner ដើម្បីឱ្យ dlsym(RTLD_DEFAULT, ...) រកឃើញគ្រប់ FFI Symbol
+  installer.aggregate_targets.each do |aggregate_target|
+    aggregate_target.xcconfigs.each do |config_name, config_file|
+      xcconfig_path = aggregate_target.xcconfig_path(config_name)
+      config_file.attributes['DEAD_CODE_STRIPPING'] = 'NO'
+      config_file.attributes['STRIP_INSTALLED_PRODUCT'] = 'NO'
+      config_file.attributes['STRIP_STYLE'] = 'non-global'
+      config_file.attributes['DEPLOYMENT_POSTPROCESSING'] = 'NO'
+      existing_ldflags = config_file.attributes['OTHER_LDFLAGS'] || '$(inherited)'
+      unless existing_ldflags.include?('-export_dynamic')
+        config_file.attributes['OTHER_LDFLAGS'] =
+          "#{existing_ldflags} -Wl,-export_dynamic -Wl,-u,_request -Wl,-u,_SherpaOnnxCreateOfflineTts"
+      end
+      config_file.save_as(xcconfig_path)
     end
   end
 end
