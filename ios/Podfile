@@ -52,6 +52,15 @@ post_install do |installer|
       config.build_settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
       config.build_settings['STRIP_STYLE'] = 'non-global'
       config.build_settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
+      ['OTHER_CFLAGS', 'OTHER_CPLUSPLUSFLAGS'].each do |flag_key|
+        flags = config.build_settings[flag_key] || '$(inherited)'
+        if flags.is_a?(Array)
+          flags = flags.reject { |f| f.include?('fvisibility') } + ['-fvisibility=default']
+        else
+          flags = flags.to_s.gsub(/-fvisibility=\S+/, '') + ' -fvisibility=default'
+        end
+        config.build_settings[flag_key] = flags
+      end
     end
   end
 

@@ -110,6 +110,15 @@ jobs:
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 16.0;/g' ios/Runner.xcodeproj/project.pbxproj
           /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 16.0" ios/Flutter/AppFrameworkInfo.plist || true
 
+          cat <<'EOF' >> ios/Flutter/Release.xcconfig
+GCC_SYMBOLS_PRIVATE_EXTERN = NO
+DEAD_CODE_STRIPPING = NO
+STRIP_INSTALLED_PRODUCT = NO
+STRIP_STYLE = non-global
+DEPLOYMENT_POSTPROCESSING = NO
+OTHER_LDFLAGS = $(inherited) -Wl,-export_dynamic -Wl,-u,_request -Wl,-u,_SherpaOnnxCreateOfflineTts
+EOF
+
       - name: Install Flutter Packages, App Icons, Verify Dart & CocoaPods
         run: |
           flutter pub get
@@ -173,8 +182,10 @@ jobs:
           echo "$ALL_EXPORTS" | grep -E "(_request$|_SherpaOnnxCreateOfflineTts$)" || true
           echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_request$" || {
             echo "ERROR: Whisper FFI symbol '_request' is NOT exported!"
-            echo "=== Checking non-exported symbols in Runner ==="
-            nm "$RUNNER_BIN" 2>/dev/null | grep "request" | head -n 20 || true
+            echo "=== Checking exact _request symbols in Runner ==="
+            nm -m "$RUNNER_BIN" 2>/dev/null | grep -E "[[:space:]]_request$" || true
+            echo "=== Checking Release.xcconfig ==="
+            cat ios/Flutter/Release.xcconfig || true
             exit 1
           }
           echo "$ALL_EXPORTS" | grep -qE "[[:space:]]_SherpaOnnxCreateOfflineTts$" || {
