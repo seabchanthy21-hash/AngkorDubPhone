@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -144,5 +145,39 @@ void main() {
       AppUpdateService.sideStoreSourceUrl,
       'https://raw.githubusercontent.com/seabchanthy21-hash/AngkorDubPhone/sidestore/source.json',
     );
+  });
+
+  test('EdgeTtsService.openWebSocket sends Edge User-Agent without Dart prefix', () async {
+    final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    String? seenUa;
+    String? seenOrigin;
+    String? seenCookie;
+
+    final serverSub = server.listen((HttpRequest req) async {
+      seenUa = req.headers.value(HttpHeaders.userAgentHeader);
+      seenOrigin = req.headers.value('origin');
+      seenCookie = req.headers.value('cookie');
+      final WebSocket ws = await WebSocketTransformer.upgrade(req);
+      await ws.close();
+    });
+
+    final HttpClient client = EdgeTtsService.createCleanHttpClient();
+    try {
+      final WebSocket ws = await EdgeTtsService.openWebSocket(
+        url: 'ws://127.0.0.1:${server.port}/ws',
+        muid: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        client: client,
+      );
+      await ws.close();
+    } finally {
+      client.close(force: true);
+      await serverSub.cancel();
+      await server.close(force: true);
+    }
+
+    expect(seenUa, EdgeTtsService.edgeUserAgent);
+    expect(seenUa, isNot(contains('Dart/')));
+    expect(seenOrigin, 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold');
+    expect(seenCookie, 'muid=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA;');
   });
 }

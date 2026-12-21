@@ -382,20 +382,59 @@ class EdgeTtsService {
   static const String maleVoice = 'km-KH-PisethNeural';
   static const String femaleVoice = 'km-KH-SreymomNeural';
 
+  static const String edgeUserAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/${EdgeDrmV2.chromiumMajorVersion}.0.0.0 '
+      'Safari/537.36 Edg/${EdgeDrmV2.chromiumMajorVersion}.0.0.0';
+
   final math.Random _rng = math.Random.secure();
+  String? _lastError;
+
+  /// កំហុសចុងក្រោយប្រសិនបើការភ្ជាប់ Edge-TTS បរាជ័យ
+  String? get lastError => _lastError;
+
+  /// បង្កើត [HttpClient] ដែលលុប `Dart/...` User-Agent និង `Accept-Encoding` លំនាំដើមចោល
+  /// (ព្រោះ Microsoft Edge-TTS បដិសេធ `HTTP 403` បើ `User-Agent` មានពាក្យ `Dart/`)
+  static HttpClient createCleanHttpClient({
+    Duration timeout = const Duration(seconds: 12),
+  }) {
+    return HttpClient()
+      ..connectionTimeout = timeout
+      ..userAgent = null
+      ..autoUncompress = false;
+  }
+
+  /// បើក WebSocket ជាមួយ Header ស្អាត (គ្មាន `Dart/` User-Agent លាយឡំ)
+  static Future<WebSocket> openWebSocket({
+    required String url,
+    required String muid,
+    required HttpClient client,
+  }) {
+    final Map<String, dynamic> headers = <String, dynamic>{
+      'Pragma': 'no-cache',
+      'Cache-Control': 'no-cache',
+      'Origin': 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+      'User-Agent': edgeUserAgent,
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Cookie': 'muid=$muid;',
+    };
+    return WebSocket.connect(url, headers: headers, customClient: client)
+        .timeout(const Duration(seconds: 12));
+  }
 
   /// បម្លែងអត្ថបទខ្មែរទៅជា `.mp3` ដោយប្រើសំឡេង Piseth ឬ Sreymom
-  /// — ត្រឡប់ `false` បើដាច់អ៊ីនធឺណិត ឬ Server រអាក់រអួល (ដើម្បីឱ្យ Pipeline Fallback ទៅ Offline Male #06)
+  /// — ត្រឡប់ `false` បើដាច់អ៊ីនធឺណិត ឬ Server រអាក់រអួល
   Future<bool> synthesizeToMp3({
     required String text,
     required String voiceName,
     required String outputMp3Path,
     int ratePercent = 0,
   }) async {
+    _lastError = null;
     final String cleaned = _sanitizeText(text);
     if (cleaned.isEmpty) return false;
 
-    for (int attempt = 0; attempt < 2; attempt++) {
+    for (int attempt = 0; attempt < 3; attempt++) {
       try {
         final bool ok = await _runSingleSynthesis(
           text: cleaned,
@@ -403,12 +442,16 @@ class EdgeTtsService {
           outputMp3Path: outputMp3Path,
           ratePercent: ratePercent,
         );
-        if (ok) return true;
-      } catch (_) {
+        if (ok) {
+          _lastError = null;
+          return true;
+        }
+      } catch (e) {
+        _lastError = e.toString();
         if (attempt == 0) {
           await _syncClockSkewOnce();
-          await Future<void>.delayed(const Duration(milliseconds: 220));
         }
+        await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
       }
     }
     return false;
@@ -432,58 +475,50 @@ class EdgeTtsService {
         '&Sec-MS-GEC-Version=${EdgeDrmV2.secMsGecVersion}'
         '&ConnectionId=$connId';
 
-    final Map<String, dynamic> headers = <String, dynamic>{
-      'Pragma': 'no-cache',
-      'Cache-Control': 'no-cache',
-      'Origin': 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
-      'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-              '(KHTML, like Gecko) Chrome/${EdgeDrmV2.chromiumMajorVersion}.0.0.0 '
-              'Safari/537.36 Edg/${EdgeDrmV2.chromiumMajorVersion}.0.0.0',
-      'Accept-Encoding': 'gzip, deflate',
-      'Accept-Language': 'en-US,en;q=0.9',
-      'Cookie': 'muid=$muid;',
-    };
+    final HttpClient httpClient = createCleanHttpClient();
+    WebSocket? ws;
+    StreamSubscription<dynamic>? sub;
 
-    final WebSocket ws = await WebSocket.connect(url, headers: headers)
-        .timeout(const Duration(seconds: 12));
+    try {
+      ws = await openWebSocket(url: url, muid: muid, client: httpClient);
 
-    final BytesBuilder mp3Buffer = BytesBuilder(copy: false);
-    final Completer<bool> done = Completer<bool>();
+      final BytesBuilder mp3Buffer = BytesBuilder(copy: false);
+      final Completer<bool> done = Completer<bool>();
 
-    late StreamSubscription<dynamic> sub;
-    sub = ws.listen(
-      (dynamic message) {
-        if (message is String) {
-          if (message.contains('Path:turn.end')) {
-            if (!done.isCompleted) done.complete(true);
-          }
-        } else if (message is List<int>) {
-          if (message.length > 2) {
-            final int headerLen = ((message[0] & 0xFF) << 8) | (message[1] & 0xFF);
-            final int payloadStart = 2 + headerLen;
-            if (payloadStart <= message.length) {
-              final String hdr = ascii.decode(
-                message.sublist(2, payloadStart),
-                allowInvalid: true,
-              );
-              if (hdr.contains('Path:audio')) {
-                mp3Buffer.add(message.sublist(payloadStart));
+      sub = ws.listen(
+        (dynamic message) {
+          if (message is String) {
+            if (message.contains('Path:turn.end')) {
+              if (!done.isCompleted) done.complete(true);
+            }
+          } else if (message is List<int>) {
+            if (message.length > 2) {
+              final int headerLen =
+                  ((message[0] & 0xFF) << 8) | (message[1] & 0xFF);
+              final int payloadStart = 2 + headerLen;
+              if (payloadStart <= message.length) {
+                final String hdr = ascii.decode(
+                  message.sublist(2, payloadStart),
+                  allowInvalid: true,
+                );
+                if (hdr.contains('Path:audio') &&
+                    payloadStart < message.length) {
+                  mp3Buffer.add(message.sublist(payloadStart));
+                }
               }
             }
           }
-        }
-      },
-      onError: (Object err) {
-        if (!done.isCompleted) done.complete(false);
-      },
-      onDone: () {
-        if (!done.isCompleted) done.complete(mp3Buffer.length > 100);
-      },
-      cancelOnError: true,
-    );
+        },
+        onError: (Object err) {
+          _lastError = err.toString();
+          if (!done.isCompleted) done.complete(false);
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete(mp3Buffer.length > 100);
+        },
+        cancelOnError: true,
+      );
 
-    try {
       final String ts = _jsUtcTimestamp();
       ws.add(
         'X-Timestamp:$ts\r\n'
@@ -514,23 +549,33 @@ class EdgeTtsService {
 
       final bool ok = await done.future.timeout(
         const Duration(seconds: 22),
-        onTimeout: () => false,
+        onTimeout: () {
+          _lastError ??= 'Timed out waiting for Edge-TTS audio stream.';
+          return false;
+        },
       );
       final Uint8List audioBytes = mp3Buffer.toBytes();
-      if (!ok || audioBytes.length <= 100) return false;
+      if (!ok || audioBytes.length <= 100) {
+        _lastError ??=
+            'Edge-TTS returned empty audio (${audioBytes.length} bytes, closeCode=${ws.closeCode}).';
+        return false;
+      }
 
       final File outFile = File(outputMp3Path);
       await outFile.writeAsBytes(audioBytes, flush: true);
-      return await outFile.exists() && await outFile.length() > 100;
+      final bool valid = await outFile.exists() && await outFile.length() > 100;
+      return valid;
     } finally {
-      await sub.cancel();
-      await ws.close();
+      await sub?.cancel();
+      await ws?.close();
+      httpClient.close(force: true);
     }
   }
 
   Future<void> _syncClockSkewOnce() async {
-    final HttpClient client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
+    final HttpClient client = createCleanHttpClient(
+      timeout: const Duration(seconds: 5),
+    );
     try {
       final HttpClientRequest req = await client.getUrl(
         Uri.parse(
@@ -538,6 +583,7 @@ class EdgeTtsService {
           '?trustedclienttoken=${EdgeDrmV2.trustedClientToken}',
         ),
       );
+      req.headers.set(HttpHeaders.userAgentHeader, edgeUserAgent);
       final HttpClientResponse resp = await req.close();
       final String? dateStr = resp.headers.value(HttpHeaders.dateHeader);
       if (dateStr != null) {
@@ -549,7 +595,7 @@ class EdgeTtsService {
       }
       await resp.drain<void>();
     } catch (_) {
-      // មិនអីទេ បើគ្មានអ៊ីនធឺណិត Offline Fallback នឹងចូលជំនួស
+      // មិនអីទេ បើគ្មានអ៊ីនធឺណិត នឹងបង្ហាញសារជូនដំណឹងតាម lastError
     } finally {
       client.close(force: true);
     }

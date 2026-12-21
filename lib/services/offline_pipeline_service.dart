@@ -570,8 +570,11 @@ class OfflinePipelineService {
           }
 
           if (chineseSegments.isNotEmpty && preparedClips.isEmpty) {
+            final String detail = _edgeTts.lastError != null
+                ? ' (${_edgeTts.lastError})'
+                : '';
             throw StateError(
-              'មិនអាចទាញយកសំឡេង ពិសិដ្ឋ & ស្រីម៉ុម បានទេ! សូមពិនិត្យអ៊ីនធឺណិត (4G/Wi-Fi) របស់អ្នក។',
+              'មិនអាចទាញយកសំឡេង ពិសិដ្ឋ & ស្រីម៉ុម បានទេ! សូមពិនិត្យអ៊ីនធឺណិត (4G/Wi-Fi) របស់អ្នក$detail',
             );
           }
 
